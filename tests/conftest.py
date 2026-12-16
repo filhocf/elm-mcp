@@ -54,8 +54,9 @@ def pytest_sessionfinish(session, exitstatus):
 @pytest.fixture(autouse=True)
 def _no_real_credentials(monkeypatch, tmp_path):
     """Fictitious settings + no credentials-file fallback."""
+    # POSIX reads HOME; Windows reads USERPROFILE (HOME is ignored there): set both.
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr("elm_mcp.config._load_creds_file", dict)
     monkeypatch.setattr("elm_mcp.config.settings.elm_url", FAKE_URL)
     monkeypatch.setattr("elm_mcp.config.settings.elm_user", FAKE_USER)
@@ -88,7 +89,10 @@ def _block_real_network(monkeypatch):
     real_connect = socket.socket.connect
 
     def _guarded_connect(self, address):
-        if self.family in (socket.AF_INET, socket.AF_INET6):
+        # Loopback stays open: on Windows asyncio's event loop builds its self-pipe with
+        # socket.socketpair(), a connect to 127.0.0.1. No ELM server lives on loopback.
+        host = address[0] if isinstance(address, tuple) else address
+        if self.family in (socket.AF_INET, socket.AF_INET6) and host not in ("127.0.0.1", "::1"):
             raise RealNetworkBlocked(_BLOCKED)
         return real_connect(self, address)
 
