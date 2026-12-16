@@ -75,10 +75,12 @@ jobs:
         if: matrix.method == 'pipx'
         shell: bash
         run: |
+          # The hosted images preset PIPX_HOME to a shared dir pipx refuses to write: use private ones.
+          export PIPX_HOME="$RUNNER_TEMP/pipx-home" PIPX_BIN_DIR="$RUNNER_TEMP/pipx-bin"
           python -m pip install pipx
           python -m pipx install "$WHEEL"
-          python -m pipx ensurepath
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+          echo "PIPX_HOME=$PIPX_HOME" >> "$GITHUB_ENV"
           echo "ELM_BIN=elm-mcp" >> "$GITHUB_ENV"
       - name: Install (uvx, no install step)
         if: matrix.method == 'uvx'
