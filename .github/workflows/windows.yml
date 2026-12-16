@@ -26,48 +26,73 @@ jobs:
       - run: uv sync --group dev
       - run: uv run pytest tests/ -v --tb=short -p no:cacheprovider
 
-  install-smoke-windows:
-    # Installs the built wheel the way an end user does, WITHOUT uv.
-    runs-on: windows-latest
+  install-smoke:
+    # Installs the built wheel the way an end user does. pip, pipx and editable run WITHOUT uv.
+    name: install-smoke (${{ matrix.os }}, py${{ matrix.python-version }}, ${{ matrix.method }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, ubuntu-latest]
         python-version: ["3.10", "3.13"]
-        method: [pip, pipx]
+        method: [pip, pipx, uvx, editable]
+        experimental: [false]
+        include:
+          - {os: windows-latest, python-version: "3.14", method: pip, experimental: true}
+          - {os: windows-latest, python-version: "3.14", method: pipx, experimental: true}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
+          allow-prereleases: true
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: matrix.method == 'uvx'
       - name: Build wheel
         shell: bash
         run: |
           python -m pip install build
           python -m build --wheel --outdir dist
+          echo "WHEEL=$(ls dist/*.whl | head -1)" >> "$GITHUB_ENV"
       - name: Install (pip in a venv)
         if: matrix.method == 'pip'
         shell: bash
         run: |
           python -m venv "$RUNNER_TEMP/v"
-          "$RUNNER_TEMP/v/Scripts/python" -m pip install dist/*.whl
-          echo "ELM_BIN=$RUNNER_TEMP/v/Scripts/elm-mcp" >> "$GITHUB_ENV"
+          BIN="$RUNNER_TEMP/v/bin"; [ -d "$RUNNER_TEMP/v/Scripts" ] && BIN="$RUNNER_TEMP/v/Scripts"
+          "$BIN/python" -m pip install "$WHEEL"
+          echo "ELM_CMD=[\"$BIN/elm-mcp\", \"serve\"]" >> "$GITHUB_ENV"
+      - name: Install (editable, from the clone)
+        if: matrix.method == 'editable'
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/e"
+          BIN="$RUNNER_TEMP/e/bin"; [ -d "$RUNNER_TEMP/e/Scripts" ] && BIN="$RUNNER_TEMP/e/Scripts"
+          "$BIN/python" -m pip install -e .
+          echo "ELM_CMD=[\"$BIN/elm-mcp\", \"serve\"]" >> "$GITHUB_ENV"
       - name: Install (pipx)
         if: matrix.method == 'pipx'
         shell: bash
         run: |
           python -m pip install pipx
-          python -m pipx install dist/*.whl
-          echo "ELM_BIN=elm-mcp" >> "$GITHUB_ENV"
+          python -m pipx install "$WHEEL"
+          python -m pipx ensurepath
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo 'ELM_CMD=["elm-mcp", "serve"]' >> "$GITHUB_ENV"
+      - name: Install (uvx, no install step)
+        if: matrix.method == 'uvx'
+        shell: bash
+        run: echo "ELM_CMD=[\"uvx\", \"--from\", \"$WHEEL\", \"elm-mcp\"]" >> "$GITHUB_ENV"
       - name: MCP initialize handshake over stdio
         shell: python
         run: |
-          import json, os, subprocess, sys
+          import json, os, subprocess
           msg = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
               "protocolVersion": "2025-03-26", "capabilities": {},
               "clientInfo": {"name": "smoke", "version": "0"}}}
-          p = subprocess.run([os.environ["ELM_BIN"], "serve"], input=json.dumps(msg) + "\n",
-                             capture_output=True, text=True, timeout=60,
+          p = subprocess.run(json.loads(os.environ["ELM_CMD"]), input=json.dumps(msg) + "\n",
+                             capture_output=True, text=True, timeout=120,
                              env={**os.environ, "ELM_URL": "https://example.invalid"})
           print(p.stdout, p.stderr)
           assert '"serverInfo"' in p.stdout, "no initialize response"
