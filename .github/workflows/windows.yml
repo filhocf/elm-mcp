@@ -62,7 +62,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/v"
           BIN="$RUNNER_TEMP/v/bin"; [ -d "$RUNNER_TEMP/v/Scripts" ] && BIN="$RUNNER_TEMP/v/Scripts"
           "$BIN/python" -m pip install "$WHEEL"
-          echo "ELM_CMD=[\"$BIN/elm-mcp\", \"serve\"]" >> "$GITHUB_ENV"
+          echo "ELM_BIN=$BIN/elm-mcp" >> "$GITHUB_ENV"
       - name: Install (editable, from the clone)
         if: matrix.method == 'editable'
         shell: bash
@@ -70,7 +70,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/e"
           BIN="$RUNNER_TEMP/e/bin"; [ -d "$RUNNER_TEMP/e/Scripts" ] && BIN="$RUNNER_TEMP/e/Scripts"
           "$BIN/python" -m pip install -e .
-          echo "ELM_CMD=[\"$BIN/elm-mcp\", \"serve\"]" >> "$GITHUB_ENV"
+          echo "ELM_BIN=$BIN/elm-mcp" >> "$GITHUB_ENV"
       - name: Install (pipx)
         if: matrix.method == 'pipx'
         shell: bash
@@ -79,19 +79,24 @@ jobs:
           python -m pipx install "$WHEEL"
           python -m pipx ensurepath
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo 'ELM_CMD=["elm-mcp", "serve"]' >> "$GITHUB_ENV"
+          echo "ELM_BIN=elm-mcp" >> "$GITHUB_ENV"
       - name: Install (uvx, no install step)
         if: matrix.method == 'uvx'
         shell: bash
-        run: echo "ELM_CMD=[\"uvx\", \"--from\", \"$WHEEL\", \"elm-mcp\"]" >> "$GITHUB_ENV"
+        run: echo "ELM_BIN=uvx" >> "$GITHUB_ENV"
       - name: MCP initialize handshake over stdio
         shell: python
+        env:
+          METHOD: ${{ matrix.method }}
         run: |
           import json, os, subprocess
+          cmd = [os.environ["ELM_BIN"], "serve"]
+          if os.environ["METHOD"] == "uvx":
+              cmd = ["uvx", "--from", os.environ["WHEEL"], "elm-mcp"]
           msg = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
               "protocolVersion": "2025-03-26", "capabilities": {},
               "clientInfo": {"name": "smoke", "version": "0"}}}
-          p = subprocess.run(json.loads(os.environ["ELM_CMD"]), input=json.dumps(msg) + "\n",
+          p = subprocess.run(cmd, input=json.dumps(msg) + "\n",
                              capture_output=True, text=True, timeout=120,
                              env={**os.environ, "ELM_URL": "https://example.invalid"})
           print(p.stdout, p.stderr)

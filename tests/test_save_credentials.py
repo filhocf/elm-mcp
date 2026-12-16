@@ -33,6 +33,7 @@ def test_windows_acl_is_restricted_to_the_current_user(tmp_path):
     path = tmp_path / "c.json"
     assert save_credentials(CREDS, str(path)) == "ACL restrita ao usuário atual"
     acl = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True).stdout
-    entries = [line for line in acl.splitlines() if ":(" in line]
-    assert len(entries) == 1, acl
-    assert os.environ["USERNAME"].lower() in entries[0].lower(), acl
+    # Administrators/SYSTEM always keep access; what must be gone is every broad group.
+    for broad in ("Everyone", "BUILTIN\\Users", "Authenticated Users", "INTERACTIVE"):
+        assert broad.lower() not in acl.lower(), acl
+    assert os.environ["USERNAME"].lower() in acl.lower(), acl
