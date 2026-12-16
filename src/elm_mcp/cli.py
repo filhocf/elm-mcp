@@ -54,11 +54,16 @@ def login() -> None:
         "password": base64.b64encode(password.encode()).decode(),
     }
 
-    with open(CRED_FILE, "w") as f:
+    # 0o600 from creation (no window where the file is world-readable). Windows ignores POSIX mode
+    # bits: there the file stays in the user's profile folder, whose default ACL is private to the user.
+    fd = os.open(CRED_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump(creds, f, indent=2)
-    os.chmod(CRED_FILE, 0o600)
+    if sys.platform != "win32":
+        os.chmod(CRED_FILE, 0o600)  # an existing file keeps its old mode through os.open
 
-    print(f"✅ Credenciais salvas em {CRED_FILE} (senha em base64, chmod 600)")
+    protection = "pasta do perfil do usuário" if sys.platform == "win32" else "chmod 600"
+    print(f"✅ Credenciais salvas em {CRED_FILE} (senha em base64, {protection})")
 
 
 def profile_draft(project: str) -> None:

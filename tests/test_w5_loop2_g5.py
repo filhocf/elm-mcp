@@ -5,6 +5,7 @@ import asyncio
 import errno
 import os
 import stat
+import sys
 from pathlib import Path
 
 import httpx
@@ -278,6 +279,9 @@ def test_download_timeout_defaults_to_300_and_ignores_garbage(monkeypatch):
     assert attachments.download_timeout() == 12.5
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no POSIX mode bits or umask: os.chmod only toggles read-only"
+)
 async def test_the_final_file_gets_the_mode_of_the_umask_not_0600(w2_router, tmp_path):
     _alm(w2_router, _png())
     old = os.umask(0o022)

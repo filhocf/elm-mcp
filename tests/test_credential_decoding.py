@@ -162,8 +162,12 @@ def test_invalid_creds_file_does_not_break_import_nor_login(tmp_path):
         print("OK")
         """
     )
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     import os
+
+    # HOME for POSIX, USERPROFILE for Windows; SYSTEMROOT is required there for Python to start.
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    if "SYSTEMROOT" in os.environ:
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
 
     env["PYTHONPATH"] = os.pathsep.join(sys.path)
     out = subprocess.run(
