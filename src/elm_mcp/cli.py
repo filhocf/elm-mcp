@@ -4,6 +4,7 @@ import base64
 import getpass
 import json
 import os
+import subprocess
 import sys
 
 import httpx
@@ -54,11 +55,37 @@ def login() -> None:
         "password": base64.b64encode(password.encode()).decode(),
     }
 
-    with open(CRED_FILE, "w") as f:
-        json.dump(creds, f, indent=2)
-    os.chmod(CRED_FILE, 0o600)
+    protection = save_credentials(creds, CRED_FILE)
+    print(f"✅ Credenciais salvas em {CRED_FILE} (senha em base64, {protection})")
 
-    print(f"✅ Credenciais salvas em {CRED_FILE} (senha em base64, chmod 600)")
+
+def save_credentials(creds: dict, path: str) -> str:
+    """Write ``creds`` as JSON readable only by the current user; return a short description of how."""
+    if sys.platform == "win32":
+        # POSIX mode bits mean nothing on Windows: drop inherited ACEs and grant only the current user.
+        with open(path, "w") as f:
+            json.dump(creds, f, indent=2)
+        user = os.environ.get("USERNAME", "")
+        domain = os.environ.get("USERDOMAIN", "")
+        who = f"{domain}\\{user}" if domain else user
+        try:
+            done = subprocess.run(
+                ["icacls", path, "/inheritance:r", "/grant:r", f"{who}:(R,W)"],
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+            if user and done.returncode == 0:
+                return "ACL restrita ao usuário atual"
+        except (OSError, subprocess.SubprocessError):
+            pass
+        print(f"⚠️  Não consegui restringir a ACL de {path}; proteja o arquivo manualmente.")
+        return "ACL NÃO restringida"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # 0600 from creation: no readable window
+    with os.fdopen(fd, "w") as f:
+        json.dump(creds, f, indent=2)
+    os.chmod(path, 0o600)  # an existing file keeps its old mode through os.open
+    return "chmod 600"
 
 
 def profile_draft(project: str) -> None:

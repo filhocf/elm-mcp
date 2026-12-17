@@ -52,7 +52,7 @@ def _png(**kwargs) -> Att:
 
 
 def _tree(root: Path) -> set[str]:
-    return {str(p.relative_to(root)) for p in root.rglob("*")}
+    return {p.relative_to(root).as_posix() for p in root.rglob("*")}
 
 
 # ======================================================================

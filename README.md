@@ -34,17 +34,16 @@ the Model Context Protocol, so the agent and the traditional process share one s
 
 ## Install
 
-Run it with [`uv`](https://docs.astral.sh/uv/) — no clone, no manual virtualenv:
+Requires Python 3.10 or newer. **uv is optional**: every option below except `uvx` works without it, on Windows, Linux and macOS (CI installs and starts the server through each of them on Windows and Linux).
 
-```bash
-uvx elm-mcp            # runs the MCP server (stdio)
-```
+| Option | Install | Command to register in your MCP client |
+|---|---|---|
+| `uvx` (no install step) | [install uv](https://docs.astral.sh/uv/) | `"command": "uvx", "args": ["elm-mcp"]` |
+| `pipx` (isolated, on your PATH) | `pipx install elm-mcp` | `"command": "elm-mcp"` |
+| `pip` in a virtualenv | `python -m venv ~/.venvs/elm-mcp` then `~/.venvs/elm-mcp/bin/pip install elm-mcp` (Windows: `%USERPROFILE%\.venvs\elm-mcp\Scripts\pip`) | absolute path of the `elm-mcp` executable in that venv (`Scripts\elm-mcp.exe` on Windows) |
+| From a clone (to contribute) | `pip install -e .` | the `elm-mcp` executable of the environment you installed into |
 
-Or install from PyPI:
-
-```bash
-pip install elm-mcp
-```
+Check that it runs: `elm-mcp --help` prints the usage. With no argument (or `serve`) it starts the MCP server on stdio.
 
 ## Configure
 
@@ -84,6 +83,8 @@ Review the draft before using it; see `docs/TOOLS.md` for the profile format.
 
 ### Register with your MCP client
 
+Use the command from the table in [Install](#install). With `uvx`:
+
 ```json
 {
   "mcpServers": {
@@ -94,6 +95,9 @@ Review the draft before using it; see `docs/TOOLS.md` for the profile format.
   }
 }
 ```
+
+With `pipx` (or any install whose `elm-mcp` is on the PATH), use `"command": "elm-mcp"` and no `args`.
+On Windows, give a full path in JSON with doubled backslashes (`C:\\Users\\you\\.venvs\\elm-mcp\\Scripts\\elm-mcp.exe`).
 
 ## Tools
 

@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+- Windows: `elm-mcp login` restricts the ACL of `~/.elm_creds.json` to the current user (POSIX mode bits do nothing there). On POSIX the file is created with mode 0600 instead of being chmod-ed after the write.
+
+### Changed
+- README: install options that do not need uv (`pipx`, `pip` in a venv, from a clone), with the MCP client command for each, and the Windows path notes.
+
+### CI
+- New Windows workflow: the test suite on Python 3.10 to 3.13 and an install smoke (pip, pipx, uvx, editable; Windows and Linux) that starts the server and does the MCP `initialize` handshake. Python 3.14 runs as experimental.
+- The tests no longer assume POSIX (loopback socket of asyncio's Windows loop, `USERPROFILE`, path separators, umask).
+
 ## [0.6.0] - 2026-11-25
 
 41 tools (22 read-only, 19 that write). Everything accumulated since 0.5.0, verified in a live acceptance of the writes against a real ELM 7.0.1 SR1 on 24/nov/2026 (disposable items, all cleaned up).
