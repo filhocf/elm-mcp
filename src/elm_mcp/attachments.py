@@ -428,12 +428,29 @@ def _uploaded_file(resp: httpx.Response, sent: str = "") -> dict:
     return entry
 
 
-def _title_name(ref) -> str:
-    title = ref.get("dcterms:title") if isinstance(ref, dict) else None
-    if not isinstance(title, str):
-        return ""
-    ident, sep, rest = title.partition(": ")
-    return rest if sep and ident.isdigit() else title
+MAX_CONCURRENT_METADATA = 8
+MAX_NAME_CHECK = 100
+
+
+async def _same_name_exists(client: httpx.AsyncClient, existing: list, sent: str) -> bool | None:
+    """True/False if a linked attachment already has the name ``sent``; None if it could not be checked.
+
+    None: more than MAX_NAME_CHECK attachments, or any metadata read failed. Never raises.
+    """
+    if not existing:
+        return False
+    if len(existing) > MAX_NAME_CHECK:
+        return None
+    gate = asyncio.Semaphore(MAX_CONCURRENT_METADATA)
+
+    async def read(ref) -> dict:
+        async with gate:
+            return await _metadata(client, ref)
+
+    results = await asyncio.gather(*(read(ref) for ref in existing), return_exceptions=True)
+    if any(isinstance(r, BaseException) for r in results):
+        return None
+    return any(r["name"] == sent for r in results)
 
 
 async def upload_attachment(id: str, path: str, name: str | None = None) -> dict:
@@ -454,6 +471,8 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
     if not etag:
         raise ValueError(f"Server did not return an ETag for work item '{uri}'. Nothing was uploaded.")
     project = _project_area_id(item)
+    existing = oslc._as_list(item.get(ATTACHMENT_LINK))
+    same_name = await _same_name_exists(client, existing, sent)
     service = f"{oslc.settings.elm_url}{_UPLOAD_SERVICE}"
     resp = await oslc.fetch(
         client,
@@ -465,7 +484,6 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
     )
     entry = _uploaded_file(resp, sent)
     url = oslc.assert_same_origin(entry["url"])
-    existing = oslc._as_list(item.get(ATTACHMENT_LINK))
     try:
         await oslc._put_partial(
             client, uri, etag, item, {ATTACHMENT_LINK: [*existing, {"rdf:resource": url}]}, "upload_attachment"
@@ -482,7 +500,6 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
         "size": entry.get("size", len(data)),
         "type": entry.get("type") or mime,
         "linked": True,
+        "same_name_exists": same_name,
     }
-    if any(_title_name(ref) == sent for ref in existing):
-        result["same_name_exists"] = True
     return result
