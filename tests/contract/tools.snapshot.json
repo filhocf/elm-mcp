@@ -303,6 +303,18 @@
           "type": "integer",
           "required": false,
           "default": 500
+        },
+        {
+          "name": "since",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "until",
+          "type": "null|string",
+          "required": false,
+          "default": null
         }
       ]
     },

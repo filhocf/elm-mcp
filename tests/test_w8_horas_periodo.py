@@ -122,7 +122,7 @@ async def test_group_by_item_with_period_sums_per_item_inside_the_period_only(w2
         estimate=hours_ms(10),
         entries=[E("_E", hours_ms(3), "jdoe", _day("2026-11-05")), E("_F", hours_ms(6), "jdoe", _day("2026-12-01"))],
     )
-    result = await server.get_hours(item_ids=["100", "101"], group_by="item", since="2026-11-05", until="2026-11-30")
+    result = await server.get_hours(item_ids=["100", "101"], group_by="item", since="2026-11-05", until="2026-11-15")
     rows = {g["id"]: g for g in result["groups"]}
     assert rows["100"]["hours"] == 6.0
     assert rows["101"]["hours"] == 3.0

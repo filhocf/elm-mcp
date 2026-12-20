@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- `get_hours` accepts `since` and `until` (inclusive `YYYY-MM-DD`) to sum only the entries of a period.
+
 ### Fixed
 - An expired session answered with an empty or HTML `200` is now re-authenticated once for reads (a second invalid answer raises a `[sessao]` error); writes are never resent for it (#98).
 - Windows: `elm-mcp login` restricts the ACL of `~/.elm_creds.json` to the current user (POSIX mode bits do nothing there). On POSIX the file is created with mode 0600 instead of being chmod-ed after the write.

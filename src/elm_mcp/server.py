@@ -480,6 +480,8 @@ async def get_hours(
     project: str | None = None,
     group_by: str = "person",
     max_entries: int = 500,
+    since: str | None = None,
+    until: str | None = None,
 ) -> dict:
     """Hours of work items and their direct children (same selection as get_plan_items), read from the time sheets.
 
@@ -489,6 +491,8 @@ async def get_hours(
         project: project name; only needed with `plan`
         group_by: "person" (sum per `dcterms:creator`) or "item" (sum per work item, with `estimate_hours`)
         max_entries: ceiling of sheet entries read in all (default 500, from 1 to 5000)
+        since: first day of the period, inclusive, format YYYY-MM-DD (no lower limit when omitted)
+        until: last day of the period, inclusive, format YYYY-MM-DD (no upper limit when omitted)
 
     Cost: 2N+1 GETs for N work items (item + sheet each, plus one for the first read of the selection) and
     one GET per entry read, so up to 5000 entries. An entry listed by two items is read and counted once.
@@ -498,6 +502,10 @@ async def get_hours(
     failed to read. An entry that cannot be read goes to `errors` (`{"entry_uri", "error"}`) and is left out
     of the totals. In "item"
     mode a work item with `timeSpent` but no entries uses its `timeSpent` and is marked `without_entries`.
+    With `since`/`until` only entries whose literal date (no time zone conversion) is inside the period are
+    summed; entries read outside it are counted in `entries_outside_period` (always present, 0 without a
+    period), entries without a readable date in `entries_without_date` (only with a period), `period` echoes
+    the limits, and an item's own `timeSpent` is never used as a stand-in. `estimate_hours` is unaffected.
     Read only.
     """
     if group_by not in hours.GROUP_BY:
@@ -506,6 +514,10 @@ async def get_hours(
         raise ToolError("max_entries must be an integer >= 1")
     if max_entries > hours.MAX_ENTRIES_CEILING:
         raise ToolError(f"max_entries must be at most {hours.MAX_ENTRIES_CEILING}")
+    try:
+        hours.validate_period(since, until)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
     if not item_ids and not plan:
         raise ToolError("Provide either 'item_ids' (work item IDs) or 'plan' (iteration name, with 'project')")
     if not item_ids and not project:
@@ -518,7 +530,7 @@ async def get_hours(
         ids.append(ib["id"])
         ids.extend(child["id"] for child in ib["children"])
     ids = [i for i in dict.fromkeys(ids) if i]
-    result = await hours.collect_hours(ids, group_by, max_entries)
+    result = await hours.collect_hours(ids, group_by, max_entries, since, until)
     result["truncated"] = selection["truncated"]
     return result
 
