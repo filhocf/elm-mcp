@@ -25,5 +25,13 @@
 - O sistema NÃO DEVE retornar identificadores de usuário além da URI/nome já presente nas entradas.
 - O sistema DEVE respeitar `readOnlyHint` (leitura) e NÃO DEVE depender de `ELM_ENABLE_INTERNAL_API`.
 
+## Filtro por período (SPEC-005 do DAIA, R-02 critério 5)
+- QUANDO `get_hours` receber `since` e/ou `until` (datas `AAAA-MM-DD`, ambas inclusivas), o sistema DEVE somar apenas as entradas da folha cuja data (parte de data de `date` da entrada) estiver dentro do intervalo; sem `since` não há limite inferior, sem `until` não há limite superior.
+- O sistema DEVE continuar contando em `entries_read` toda entrada lida e DEVE informar `entries_outside_period` (as lidas fora do intervalo, que não entram nos totais) e `period` (`{"since", "until"}` com `null` onde omitido).
+- SE `since` ou `until` não for uma data `AAAA-MM-DD` válida, ou `since` for posterior a `until`, ENTÃO o sistema DEVE levantar `ToolError` antes de qualquer leitura.
+- ENQUANTO houver período, um work item com `timeSpent` e nenhuma entrada NÃO DEVE ter o `timeSpent` somado (o total do item não tem data), e DEVE continuar marcado `without_entries`.
+- ONDE `since` e `until` não forem informados, o sistema DEVE manter exatamente o comportamento atual e DEVE devolver `period` com os dois valores `null`.
+- O filtro NÃO DEVE aumentar o número de leituras: as entradas continuam lidas uma a uma, dentro de `max_entries`.
+
 ## Gates
 G3 (respx: 2 entradas de pessoas diferentes; `timeSpent` nulo; limite de entradas; falha de uma entrada; concorrência no máximo 8; item sem entradas; conversão ms→h) → G4 → G5 → aceitação viva (somente leitura: um IB real, conferir `sum(entries) == timeSpent` por tarefa).
