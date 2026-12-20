@@ -1,6 +1,6 @@
 # SPEC — Anexar arquivo a um work item (`upload_attachment`)
 
-**Status:** PLANNED (G0 feito: spike de 20/dez/2026 na project area de testes, viável) · **Release:** a definir · **Origem:** issue #97 · **Depende de:** `SPEC-ccm-interno` (anexos, leitura), `SPEC-paginacao-sessao`
+**Status:** IMPLEMENTED (G4; falta G5 e a aceitação viva; G0 feito: spike de 20/dez/2026 na project area de testes, viável) · **Release:** a definir · **Origem:** issue #97 · **Depende de:** `SPEC-ccm-interno` (anexos, leitura), `SPEC-paginacao-sessao`
 **Classe:** escrita (a tool NÃO é somente leitura).
 
 ## Meta

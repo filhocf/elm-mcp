@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Added
+- `upload_attachment(id, path, name=None)` attaches a local file to a work item (#97). Off by default: it needs `ELM_UPLOAD_DIR`; size cap `ELM_MAX_UPLOAD_MB` (default 10). 42 tools (22 read-only, 20 write).
 - `get_hours` accepts `since` and `until` (inclusive `YYYY-MM-DD`) to sum only the entries of a period.
 
 ### Fixed

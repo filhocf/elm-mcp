@@ -566,6 +566,26 @@ async def download_attachment(id: str, attachment: str, dest: str, overwrite: bo
 
 
 @tool
+async def upload_attachment(id: str, path: str, name: str | None = None) -> dict:
+    """Upload a LOCAL file and attach it to a work item (writes to the ALM).
+
+    Args:
+        id: work item ID
+        path: the local file; it must be a regular file inside ELM_UPLOAD_DIR (symlinks and `..` resolved)
+        name: attachment name (default: the base name of `path`; blank counts as not given; base name only,
+            control characters removed, at most 255 bytes UTF-8)
+
+    Refused unless ELM_UPLOAD_DIR is set (reading a local file to send it to the server is off by default).
+    The size is capped by ELM_MAX_UPLOAD_MB (default 10), checked before the file is read. The content type
+    comes from the extension (else application/octet-stream). The file is sent once; if the link to the work
+    item then fails, the error gives the attachment URI (left without link, it is not resent). Uploading the
+    same file again creates another attachment; `same_name_exists` is true when the item already had one with
+    that name. Returns {"id", "name", "uri", "size", "type", "linked": true}.
+    """
+    return await attachments.upload_attachment(id, path, name)
+
+
+@tool
 async def create_workitem(
     project: str,
     title: str,
