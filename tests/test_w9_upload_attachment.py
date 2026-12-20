@@ -105,6 +105,8 @@ class Upload:
 
     def _put(self, request):
         self.puts.append(request)
+        if isinstance(self.put_response, Exception):
+            raise self.put_response
         return self.put_response
 
     def sequence(self) -> list[str]:
@@ -632,3 +634,239 @@ async def test_contract_snapshot_lists_upload_attachment_as_a_write_tool_with_it
     assert params["id"]["required"] is True
     assert params["path"]["required"] is True
     assert params["name"]["required"] is False
+
+
+# ======================================================================
+# 10. Robustez (G5, rodada 1) - SPEC "Robustez (G5, rodada 1)"
+# ======================================================================
+SECRET = b"TOP-SECRET-OUTSIDE-BYTES"
+
+
+def _swap_after_validation(monkeypatch, action) -> None:
+    """Run ``action()`` right after the validation (``_upload_source``) accepted the path: a deterministic TOCTOU."""
+    from elm_mcp import attachments
+
+    real = attachments._upload_source
+
+    def wrapped(path):
+        result = real(path)
+        action()
+        return result
+
+    monkeypatch.setattr(attachments, "_upload_source", wrapped)
+
+
+@POSIX_ONLY
+async def test_file_swapped_for_a_symlink_after_validation_never_sends_the_outside_bytes(
+    alm, updir, tmp_path, monkeypatch
+):
+    out = tmp_path / "out"
+    out.mkdir()
+    secret = write(out, "secret.txt", SECRET)
+    target = write(updir, "swap.txt", b"x")
+
+    def swap():
+        target.unlink()
+        target.symlink_to(secret)
+
+    _swap_after_validation(monkeypatch, swap)
+    with contextlib.suppress(ToolError):
+        await server.upload_attachment("100", str(target))
+    assert all(SECRET not in post.content for post in alm.posts)
+
+
+class _ReadSpy:
+    """Wraps a binary file object recording how many bytes each read hands back."""
+
+    def __init__(self, fh, log: list):
+        self._fh, self._log = fh, log
+
+    def read(self, *a, **k):
+        data = self._fh.read(*a, **k)
+        self._log.append(len(data))
+        return data
+
+    def __enter__(self):
+        self._fh.__enter__()
+        return self
+
+    def __exit__(self, *a):
+        return self._fh.__exit__(*a)
+
+    def __getattr__(self, attr):
+        return getattr(self._fh, attr)
+
+
+def _spy_reads(monkeypatch, target: Path) -> list:
+    log: list = []
+    real_open, real_fdopen, real_read = io.open, os.fdopen, os.read
+
+    def w_open(file, *a, **k):
+        fh = real_open(file, *a, **k)
+        is_target = isinstance(file, (str, os.PathLike)) and Path(os.fspath(file)).name == target.name
+        return _ReadSpy(fh, log) if is_target else fh
+
+    def w_pathopen(self, *a, **k):
+        return w_open(self, *a, **k)
+
+    def w_fdopen(fd, *a, **k):
+        return _ReadSpy(real_fdopen(fd, *a, **k), log)
+
+    def w_read(fd, n):
+        data = real_read(fd, n)
+        log.append(len(data))
+        return data
+
+    monkeypatch.setattr(builtins, "open", w_open)
+    monkeypatch.setattr(io, "open", w_open)
+    monkeypatch.setattr(Path, "open", w_pathopen)
+    monkeypatch.setattr(os, "fdopen", w_fdopen)
+    monkeypatch.setattr(os, "read", w_read)
+    return log
+
+
+async def test_file_that_grows_after_the_stat_is_refused_and_never_read_beyond_limit_plus_one(alm, updir, monkeypatch):
+    monkeypatch.setenv("ELM_MAX_UPLOAD_MB", "1")
+    limit = 1024 * 1024
+    target = write(updir, "grow.txt", b"x" * 10)
+
+    def grow():
+        target.write_bytes(b"y" * (limit + 2 * 1024 * 1024))
+
+    _swap_after_validation(monkeypatch, grow)
+    log = _spy_reads(monkeypatch, target)
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(target))
+    assert alm.posts == []
+    assert sum(log) <= limit + 1
+
+
+# --- deny by default -----------------------------------------------------------------------------
+async def test_without_elm_upload_dir_the_cwd_is_not_an_implicit_root(w2_router, tmp_path, monkeypatch):
+    f = write(tmp_path, "a.txt")
+    monkeypatch.chdir(tmp_path)
+    for given in (str(f), "a.txt"):
+        with pytest.raises(ToolError, match="disabled"):
+            await server.upload_attachment("100", given)
+    assert len(w2_router.calls) == 0
+
+
+# --- work item without project area / ETag -------------------------------------------------------
+async def test_work_item_without_any_project_area_is_refused_before_the_upload(alm, updir):
+    del alm.item["rtc_cm:projectArea"], alm.item["process:projectArea"]
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert alm.posts == []
+
+
+async def test_work_item_with_only_process_project_area_uploads_with_that_project_id(alm, updir):
+    del alm.item["rtc_cm:projectArea"]
+    await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert f"projectId={PA_UUID}" in str(alm.posts[0].url)
+
+
+async def test_work_item_without_etag_is_refused_before_the_upload(alm, updir):
+    alm.get_queue.append(httpx.Response(200, json=alm.item))
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert alm.posts == []
+
+
+# --- network failure while linking ---------------------------------------------------------------
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")], ids=["timeout", "connect"])
+async def test_network_failure_while_linking_names_the_orphan_and_says_not_linked(alm, updir, error):
+    alm.put_response = error
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert NEW_URI in str(exc.value)
+    assert "not linked" in str(exc.value)
+    assert len(alm.posts) == 1
+
+
+# --- upload response parser ----------------------------------------------------------------------
+def _textarea(raw_json: str) -> httpx.Response:
+    return httpx.Response(
+        200, text=f"<html><body><textarea>{raw_json}</textarea></body></html>", headers={"Content-Type": "text/html"}
+    )
+
+
+def _linked(alm: Upload) -> list[str]:
+    body = json.loads(alm.puts[-1].content)
+    return [ref["rdf:resource"] for ref in body[LINK]]
+
+
+async def test_raw_json_with_escaped_quote_and_closing_textarea_in_the_file_name_is_parsed(alm, updir):
+    entry = {"name": 'a"b</textarea>c.txt', "id": 1, "size": 3, "type": "text/plain", "url": NEW_URI}
+    alm.upload_response = _textarea(json.dumps({"files": [entry]}))
+    await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert _linked(alm) == [NEW_URI]
+
+
+async def test_raw_json_is_read_before_html_entities_are_undone(alm, updir):
+    url = NEW_URI + "?x=a&amp;b"
+    entry = {"name": "a&amp;b.txt", "id": 1, "size": 3, "type": "text/plain", "url": url}
+    alm.upload_response = _textarea(json.dumps({"files": [entry]}))
+    await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert _linked(alm) == [url]
+
+
+async def test_json_with_html_entities_is_still_accepted(alm, updir):
+    entry = {"name": "a.txt", "id": 1, "size": 3, "type": "text/plain", "url": NEW_URI}
+    alm.upload_response = _textarea(json.dumps({"files": [entry]}).replace('"', "&quot;"))
+    await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert _linked(alm) == [NEW_URI]
+
+
+async def test_unreadable_answer_after_the_upload_mentions_orphan_and_the_sent_name(alm, updir):
+    alm.upload_response = _textarea("{not json")
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(write(updir, "relatorio.txt")), "enviado.txt")
+    assert "orphan" in str(exc.value)
+    assert "enviado.txt" in str(exc.value)
+    assert alm.puts == []
+
+
+# --- path resolution failures never leak the absolute path -----------------------------------------
+@POSIX_ONLY
+async def test_circular_symlink_inside_the_upload_dir_shows_only_the_base_name(alm, updir):
+    loop = updir / "loop.txt"
+    loop.symlink_to(loop)
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(loop))
+    assert str(updir) not in str(exc.value)
+    assert "loop.txt" in str(exc.value)
+    assert alm.network_calls() == []
+
+
+async def test_oserror_while_resolving_the_path_shows_only_the_base_name(alm, updir, monkeypatch):
+    f = write(updir, "f.txt")
+    real_resolve, real_realpath = Path.resolve, os.path.realpath
+
+    def boom(p):
+        raise OSError(5, "Input/output error", os.fspath(p))
+
+    def resolve(self, *a, **k):
+        return boom(self) if self.name == "f.txt" else real_resolve(self, *a, **k)
+
+    def realpath(p, *a, **k):
+        return boom(p) if os.path.basename(os.fspath(p)) == "f.txt" else real_realpath(p, *a, **k)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    monkeypatch.setattr(os.path, "realpath", realpath)
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(f))
+    assert str(updir) not in str(exc.value)
+    assert "f.txt" in str(exc.value)
+    assert alm.network_calls() == []
+
+
+# --- name: Cf characters and dot-only names -------------------------------------------------------
+async def test_bidi_override_and_zero_width_characters_are_removed_from_the_name(alm, updir):
+    assert await _sent_name(alm, updir, "orig.txt", name="a\u202eb\u200bc.txt") == "abc.txt"
+
+
+@pytest.mark.parametrize("bad", ["...", ".", ".."])
+async def test_name_made_only_of_dots_is_refused_without_network(alm, updir, bad):
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(write(updir, "orig.txt")), bad)
+    assert alm.network_calls() == []
