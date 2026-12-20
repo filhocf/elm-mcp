@@ -90,6 +90,15 @@ class Upload:
             router.get(url).mock(side_effect=self._get)
             router.put(url).mock(side_effect=self._put)
         router.post(SERVICE).mock(side_effect=self._post)
+        self.meta: dict[str, httpx.Response | Exception] = {}
+        self.meta_hits: list[str] = []
+        self.events: list[str] = []
+        self.delay = 0.0
+        self.inflight = 0
+        self.peak = 0
+        router.get(url__regex=rf"^{re.escape(BASE)}/ccm/resource/itemOid/com\.ibm\.team\.workitem\.Attachment/").mock(
+            side_effect=self._meta
+        )
         self.foreign = router.route(host="evil.example.org").mock(return_value=httpx.Response(200, json={}))
 
     def _get(self, request):
@@ -98,7 +107,36 @@ class Upload:
             return self.get_queue.pop(0)
         return httpx.Response(200, json=self.item, headers={"ETag": ETAG})
 
+    async def _meta(self, request):
+        aid = request.url.path.rsplit("/", 1)[-1]
+        self.meta_hits.append(aid)
+        self.events.append("META")
+        self.inflight += 1
+        self.peak = max(self.peak, self.inflight)
+        try:
+            if self.delay:
+                await asyncio.sleep(self.delay)
+        finally:
+            self.inflight -= 1
+        answer = self.meta.get(aid, httpx.Response(404, text="unknown"))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def add_attachment(self, aid: str, name: str, ident: int = 1001, link_title: str | None = None) -> dict:
+        """Real ALM format: the link title is the attachment URI; the name lives in the attachment metadata."""
+        uri = att_uri(aid)
+        self.meta[aid] = httpx.Response(
+            200, json={"dcterms:identifier": ident, "dcterms:title": f"{ident}: {name}", "dcterms:format": "text/plain"}
+        )
+        link = {"rdf:resource": uri, "dcterms:title": uri if link_title is None else link_title}
+        self.item.setdefault(LINK, [])
+        if isinstance(self.item[LINK], list):
+            self.item[LINK].append(link)
+        return link
+
     def _post(self, request):
+        self.events.append("POST")
         self.posts.append(request)
         if self.post_queue:
             return self.post_queue.pop(0)
@@ -524,13 +562,108 @@ async def test_content_type_is_deduced_from_the_explicit_name_when_given(alm, up
 # ======================================================================
 # 9. duplicate name
 # ======================================================================
-async def test_same_name_attachment_is_still_sent_and_flagged(w2_router, updir):
-    existing = [{"rdf:resource": att_uri("_OLD1"), "dcterms:title": "1001: report.docx"}]
-    alm = Upload(w2_router, existing=existing)
+async def test_same_name_attachment_is_still_sent_and_flagged(alm, updir):
+    # REWRITTEN (live acceptance): the link title is the attachment URI; the name comes from the metadata GET.
+    alm.add_attachment("_OLD1", "report.docx", 1001)
     result = await server.upload_attachment("100", str(write(updir, "report.docx")))
     assert result["same_name_exists"] is True
     assert len(alm.posts) == 1
     assert len(alm.puts) == 1
+
+
+async def test_same_name_is_true_only_for_the_name_present_among_two_attachments(alm, updir):
+    alm.add_attachment("_A", "a.txt", 1001)
+    alm.add_attachment("_B", "b.txt", 1002)
+    assert (await server.upload_attachment("100", str(write(updir, "a.txt"))))["same_name_exists"] is True
+    assert (await server.upload_attachment("100", str(write(updir, "c.txt"))))["same_name_exists"] is False
+
+
+async def test_return_always_has_same_name_exists_false_when_no_match(alm, updir):
+    alm.add_attachment("_A", "a.txt")
+    result = await server.upload_attachment("100", str(write(updir, "c.txt")))
+    assert "same_name_exists" in result
+    assert result["same_name_exists"] is False
+
+
+async def test_same_name_is_none_above_100_attachments_and_reads_at_most_100_metadata(alm, updir):
+    for i in range(101):
+        alm.add_attachment(f"_N{i}", f"f{i}.txt", 2000 + i)
+    result = await server.upload_attachment("100", str(write(updir, "f0.txt")))
+    assert result["same_name_exists"] is None
+    assert len(alm.meta_hits) <= 100
+    assert len(alm.posts) == 1
+    assert len(alm.puts) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.Response(500, text="boom"), httpx.ReadTimeout("slow")],
+    ids=["http-500", "timeout"],
+)
+async def test_same_name_is_none_when_a_metadata_read_fails_but_the_upload_happens(alm, updir, failure):
+    alm.add_attachment("_A", "a.txt", 1001)
+    alm.add_attachment("_B", "b.txt", 1002)
+    alm.meta["_B"] = failure
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["same_name_exists"] is None
+    assert len(alm.posts) == 1
+    assert len(alm.puts) == 1
+
+
+async def test_metadata_reads_happen_before_the_upload_post(alm, updir):
+    alm.add_attachment("_A", "a.txt", 1001)
+    alm.add_attachment("_B", "b.txt", 1002)
+    await server.upload_attachment("100", str(write(updir, "c.txt")))
+    assert alm.events.count("META") == 2
+    assert alm.events.index("POST") > max(i for i, e in enumerate(alm.events) if e == "META")
+
+
+async def test_metadata_reads_run_concurrently_with_at_most_8_in_flight(alm, updir):
+    alm.delay = 0.02
+    for i in range(30):
+        alm.add_attachment(f"_C{i}", f"f{i}.txt", 3000 + i)
+    await server.upload_attachment("100", str(write(updir, "zzz.txt")))
+    assert len(alm.meta_hits) == 30
+    assert 2 <= alm.peak <= 8
+
+
+async def test_same_name_comparison_is_case_sensitive(alm, updir):
+    alm.add_attachment("_A", "A.TXT", 1001)
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["same_name_exists"] is False
+
+
+async def test_same_name_compares_the_cleaned_name_not_the_raw_one(alm, updir):
+    alm.add_attachment("_A", "a.txt", 1001)
+    result = await server.upload_attachment("100", str(write(updir, "orig.bin")), "a\x00\x07.txt")
+    assert result["same_name_exists"] is True
+
+
+async def test_same_name_strips_the_id_prefix_of_the_metadata_title(alm, updir):
+    alm.add_attachment("_A", "x.txt", 42)
+    alm.meta["_A"] = httpx.Response(200, json={"dcterms:identifier": 42, "dcterms:title": "42: x.txt"})
+    result = await server.upload_attachment("100", str(write(updir, "x.txt")))
+    assert result["same_name_exists"] is True
+
+
+async def test_link_title_is_not_used_as_the_attachment_name(alm, updir):
+    alm.add_attachment("_A", "z.txt", 1001, link_title="a.txt")
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["same_name_exists"] is False
+
+
+async def test_item_without_attachments_is_false_and_reads_no_metadata(alm, updir):
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["same_name_exists"] is False
+    assert alm.meta_hits == []
+
+
+async def test_a_single_link_as_object_not_list_works(alm, updir):
+    link = alm.add_attachment("_A", "a.txt", 1001)
+    alm.item[LINK] = link
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["same_name_exists"] is True
+    assert alm.meta_hits == ["_A"]
 
 
 # ======================================================================
