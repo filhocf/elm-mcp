@@ -42,6 +42,16 @@ Permitir que um agente anexe um arquivo local (por exemplo um documento Word) a 
 - MB é 1024 × 1024 bytes.
 - A mensagem de ligação falha contém o URI do anexo e o texto "not linked".
 
+## Robustez (G5, rodada 1)
+- O sistema DEVE abrir o arquivo UMA vez, já validado: abrir com `O_RDONLY`, `O_NONBLOCK`, `O_CLOEXEC` e, onde existir, `O_NOFOLLOW`; conferir `S_ISREG` e o tamanho com `fstat` do descritor aberto; ler desse mesmo descritor, no máximo limite+1 bytes (acima do limite, recusar). Onde o sistema permitir, o sistema DEVE conferir que o caminho real do descritor (por exemplo `/proc/self/fd/N`) continua dentro de `ELM_UPLOAD_DIR`; onde não permitir (Windows), a janela residual de troca de um diretório intermediário fica documentada.
+- A recusa por `ELM_UPLOAD_DIR` ausente DEVE dizer que o envio está desabilitado até a variável ser definida (a palavra "disabled" na mensagem), e DEVE acontecer antes de qualquer resolução de caminho, mesmo que o diretório corrente contenha o arquivo.
+- SE o work item não trouxer `rtc_cm:projectArea` nem `process:projectArea`, ENTÃO o sistema DEVE levantar `ToolError` antes do envio; SE não trouxer ETag, ENTÃO DEVE recusar antes do envio.
+- QUALQUER exceção na etapa de ligação (incluindo erro de rede e tempo esgotado) DEVE virar `ToolError` com o URI do anexo e "not linked".
+- A leitura da resposta do envio DEVE tentar o JSON do texto cru e só então o texto com entidades HTML desfeitas, e DEVE procurar o último `</textarea>`. SE a leitura falhar depois do envio, ENTÃO o erro DEVE dizer que um anexo órfão pode ter sido criado e informar o nome enviado.
+- SE a resolução do caminho falhar (laço de links, `OSError`), ENTÃO a mensagem DEVE trazer só o nome base, nunca o caminho absoluto.
+- O nome DEVE perder também os caracteres Unicode da categoria `Cf` (inclui sobreposição bidirecional e largura zero); nome só de pontos é recusado.
+- Documentar (sem mudar o comportamento): hardlink para arquivo sensível dentro da pasta é aceito (quem controla a pasta decide); arquivo vazio é aceito; caminho relativo é resolvido contra o diretório corrente; `ELM_UPLOAD_DIR=/` libera tudo; o tempo limite do POST é o do cliente (60 s).
+
 ## Fora de escopo
 - Remover ou substituir anexo (o servidor não permite remover o anexo órfão por esta via).
 - Anexar em requisito (RM) e em caso de teste (QM): outro mecanismo.
