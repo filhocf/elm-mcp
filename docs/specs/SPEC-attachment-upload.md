@@ -34,6 +34,14 @@ Permitir que um agente anexe um arquivo local (por exemplo um documento Word) a 
 - O sistema NÃO DEVE registrar em log nem devolver caminho absoluto do arquivo local além do nome base, nem cabeçalhos de autenticação.
 - O sistema DEVE ficar dentro da mesma origem do servidor configurado (`assert_same_origin`) e NÃO DEVE seguir a URL do anexo devolvida se ela estiver em outra origem.
 
+## Definições que fecham ambiguidades (G3)
+- A project area do envio vem do próprio work item: `rtc_cm:projectArea` (ou, na falta, `process:projectArea`), usando o UUID do último segmento do URI; sem nenhum dos dois, `ToolError` antes do envio. A aceitação viva confere o campo real.
+- `name` vazio ou só espaços é tratado como não informado (vale o nome base de `path`); nome que fica vazio depois da limpeza é recusado.
+- Nome acima de 255 bytes UTF-8 é truncado sem cortar caractere, preservando a extensão.
+- A comparação de `same_name_exists` é exata (diferencia maiúsculas) sobre o nome já limpo.
+- MB é 1024 × 1024 bytes.
+- A mensagem de ligação falha contém o URI do anexo e o texto "not linked".
+
 ## Fora de escopo
 - Remover ou substituir anexo (o servidor não permite remover o anexo órfão por esta via).
 - Anexar em requisito (RM) e em caso de teste (QM): outro mecanismo.
