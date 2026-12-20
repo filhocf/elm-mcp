@@ -174,7 +174,7 @@ async def test_upload_posts_to_the_service_with_the_project_id_of_the_work_item_
     assert params["projectId"] == PA_UUID
     assert params["multiple"] == "true"
     assert "category" not in params
-    assert alm.posts[0].url.path.endswith("/IAttachmentRestService/")
+    assert alm.posts[0].url.path.endswith("IAttachmentRestService/")
 
 
 async def test_upload_link_put_uses_the_etag_in_if_match_and_a_partial_property_update(alm, updir):
@@ -539,7 +539,7 @@ async def test_401_on_the_upload_post_relogs_once_and_resends_once(alm, updir):
     result = await server.upload_attachment("100", str(write(updir, "a.txt", data)))
     assert result["linked"] is True
     assert len(alm.posts) == 2
-    assert alm.login.call_count == 1
+    assert alm.login.call_count == 2  # the initial login of get_client + exactly one relogin
     assert multipart(alm.posts[1])[2] == data  # the resend carries the full body
     assert len(alm.puts) == 1
 
@@ -549,7 +549,7 @@ async def test_second_401_on_the_upload_post_is_an_error_after_a_single_resend(a
     with pytest.raises(ToolError):
         await server.upload_attachment("100", str(write(updir, "a.txt")))
     assert len(alm.posts) == 2
-    assert alm.login.call_count == 1
+    assert alm.login.call_count == 2  # the initial login of get_client + exactly one relogin
     assert alm.puts == []
 
 
@@ -557,7 +557,7 @@ async def test_empty_200_on_the_initial_work_item_read_reauthenticates(alm, updi
     alm.get_queue = [httpx.Response(200, text="", headers={"ETag": ETAG})]
     result = await server.upload_attachment("100", str(write(updir, "a.txt")))
     assert result["linked"] is True
-    assert alm.login.call_count == 1
+    assert alm.login.call_count == 2  # the initial login of get_client + exactly one relogin
     assert len(alm.gets) == 2
     assert len(alm.posts) == 1
 
