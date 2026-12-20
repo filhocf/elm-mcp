@@ -28,7 +28,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from elm_mcp import server
+from elm_mcp import attachments, server
 from elm_mcp.auth import close_client
 
 from . import w2_fixtures as w2
@@ -207,6 +207,51 @@ async def test_upload_docx_sends_the_ooxml_mime_filename_and_identical_bytes(alm
     assert content == data
     assert result["type"] == DOCX_MIME
     assert result["size"] == len(data)
+
+
+@pytest.mark.parametrize(
+    ("label", "data"),
+    [("ctrl_z", b"AB\x1aCD" * 50), ("crlf", b"line1\r\nline2\r\n\r\nend")],
+)
+async def test_bytes_that_break_text_mode_are_sent_identically(alm, updir, label, data):
+    """Guard (already green on Linux): 0x1a truncates and CRLF is rewritten on Windows text mode."""
+    f = write(updir, f"{label}.docx", data)
+    alm.upload_response = httpx.Response(200, text=upload_html(name=f.name, size=len(data), mime=DOCX_MIME))
+    await server.upload_attachment("100", str(f))
+    assert multipart(alm.posts[0])[2] == data
+
+
+@pytest.fixture
+def open_flags(monkeypatch):
+    """Records the flags of every os.open (as seen from attachments); 0x8000 is stripped before the real call."""
+    seen: list[int] = []
+    real = os.open
+
+    def spy(path, flags, *args, **kwargs):
+        seen.append(flags)
+        return real(path, flags & ~0x8000, *args, **kwargs)
+
+    monkeypatch.setattr(attachments.os, "open", spy)
+    return seen
+
+
+async def test_upload_opens_the_file_with_o_binary_when_the_platform_has_it(alm, updir, monkeypatch, open_flags):
+    """RED: _read_upload ORs no os.O_BINARY, so Windows opens in text mode (cuts at 0x1a)."""
+    monkeypatch.setattr(os, "O_BINARY", 0x8000, raising=False)  # simulates Windows
+    f = write(updir, "a.txt", b"AB\x1aCD")
+    await server.upload_attachment("100", str(f))
+    assert open_flags, "os.open was not used to read the upload"
+    assert all(fl & 0x8000 for fl in open_flags)
+
+
+async def test_upload_without_o_binary_on_posix_passes_only_existing_flags(alm, updir, monkeypatch, open_flags):
+    """Guard (green on Linux): without os.O_BINARY the upload works and no 0x8000 bit is invented."""
+    monkeypatch.delattr(os, "O_BINARY", raising=False)
+    f = write(updir, "a.txt", b"AB\x1aCD")
+    result = await server.upload_attachment("100", str(f))
+    assert result["linked"] is True
+    assert open_flags
+    assert not any(fl & 0x8000 for fl in open_flags)
 
 
 async def test_upload_posts_to_the_service_with_the_project_id_of_the_work_item_and_multiple_true(alm, updir):
