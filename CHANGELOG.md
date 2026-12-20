@@ -6,9 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Added
+- `upload_attachment(id, path, name=None)` attaches a local file to a work item (#97). Off by default: it needs `ELM_UPLOAD_DIR`; size cap `ELM_MAX_UPLOAD_MB` (default 10). 42 tools (22 read-only, 20 write).
 - `get_hours` accepts `since` and `until` (inclusive `YYYY-MM-DD`) to sum only the entries of a period.
 
 ### Fixed
+- `upload_attachment` hardening: the file is opened once (no symlink follow) and read from that descriptor up to the limit + 1 bytes; link-step errors of any kind name the orphan attachment and say "not linked"; the upload answer is parsed raw before HTML unescaping; names lose `Cf` characters and dot-only names are refused; items without project area or ETag are refused before the POST. Documented: hardlinks and empty files are accepted, relative paths use the cwd, `ELM_UPLOAD_DIR=/` allows everything, the POST timeout is the client's. `same_name_exists` is always returned (`true`/`false`/`null`) and compares the name read from the attachment metadata, not the link title; `null` when over 100 attachments or a metadata read fails (the upload still happens). The content type comes from a built-in table before the system registry, so it does not depend on the OS; the file is opened in binary mode on Windows.
 - An expired session answered with an empty or HTML `200` is now re-authenticated once for reads (a second invalid answer raises a `[sessao]` error); writes are never resent for it (#98).
 - Windows: `elm-mcp login` restricts the ACL of `~/.elm_creds.json` to the current user (POSIX mode bits do nothing there). On POSIX the file is created with mode 0600 instead of being chmod-ed after the write.
 

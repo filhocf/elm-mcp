@@ -961,6 +961,28 @@
           "default": false
         }
       ]
+    },
+    {
+      "name": "upload_attachment",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        }
+      ]
     }
   ]
 }

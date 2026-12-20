@@ -338,7 +338,7 @@ def test_download_attachment_documents_that_it_writes_a_local_file():
 
 
 def test_sweep_no_internal_api_flag_nor_deferred_write_tools_in_the_source():
-    forbidden = ["ELM_ENABLE_INTERNAL_API", "IAttachmentRestService", "workItem2", "updateLinks"]
+    forbidden = ["ELM_ENABLE_INTERNAL_API", "workItem2", "updateLinks"]
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for needle in forbidden:

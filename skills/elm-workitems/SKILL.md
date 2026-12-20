@@ -120,7 +120,10 @@ hardcoded — discover them first with the **`elm-discovery`** skill.
 - `list_attachments(id)` -> metadata only. `download_attachment(id, attachment, dest, overwrite=False)`
   saves one attachment to a **local** file (it never writes to the ALM) and is therefore **not** read
   only: ask before running it. With `ELM_DOWNLOAD_DIR` set, `dest` must be inside it.
-- **Logging hours and uploading attachments are not available** (they need an internal, unsupported
+- `upload_attachment(id, path, name=None)` attaches a **local** file to the item (writes to the ALM). It
+  is refused unless `ELM_UPLOAD_DIR` is set and `path` is inside it; ask before running it. If the link
+  step fails the file stays as an unlinked attachment (the error gives its URI): do not retry blindly.
+- **Logging hours is not available** (it needs an internal, unsupported
   service). Do not try to emulate them by writing `rtc_cm:timeSpent` through
   `update_workitem(custom_fields=...)`: per `docs/specs/SPEC-ccm-interno.md` the time sheet is written
   only by an internal service, and `timeSpent` is just the total.

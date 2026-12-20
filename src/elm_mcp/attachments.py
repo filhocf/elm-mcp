@@ -9,11 +9,16 @@ to one root, symlinks and ``..`` resolved.
 
 import asyncio
 import contextlib
+import html
+import json
 import math
+import mimetypes
 import os
 import re
 import shutil
+import stat
 import tempfile
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -24,6 +29,7 @@ from .auth import session_state
 
 ATTACHMENT_LINK = "rtc_cm:com.ibm.team.workitem.linktype.attachment.attachment"
 DEFAULT_MAX_DOWNLOAD_MB = 50.0
+DEFAULT_MAX_UPLOAD_MB = 10.0
 DEFAULT_DOWNLOAD_TIMEOUT = 300.0
 MAX_NAME_BYTES = 255
 _CHUNK = 64 * 1024
@@ -65,15 +71,25 @@ async def list_attachments(id: str) -> list[dict]:
     return [await _metadata(client, ref) for ref in oslc._as_list(item.get(ATTACHMENT_LINK))]
 
 
+def _limit_bytes(variable: str, default_mb: float) -> int:
+    """Size ceiling in bytes (1 MB = 1024 * 1024) from an environment variable; invalid or non-positive means the default."""
+    try:
+        mb = float(os.environ.get(variable, ""))
+    except ValueError:
+        mb = default_mb
+    if not mb > 0 or mb == float("inf"):
+        mb = default_mb
+    return int(mb * 1024 * 1024)
+
+
 def max_download_bytes() -> int:
     """Download ceiling from ELM_MAX_DOWNLOAD_MB (default 50); an invalid or non-positive value means the default."""
-    try:
-        mb = float(os.environ.get("ELM_MAX_DOWNLOAD_MB", ""))
-    except ValueError:
-        mb = DEFAULT_MAX_DOWNLOAD_MB
-    if not mb > 0 or mb == float("inf"):
-        mb = DEFAULT_MAX_DOWNLOAD_MB
-    return int(mb * 1024 * 1024)
+    return _limit_bytes("ELM_MAX_DOWNLOAD_MB", DEFAULT_MAX_DOWNLOAD_MB)
+
+
+def max_upload_bytes() -> int:
+    """Upload ceiling from ELM_MAX_UPLOAD_MB (default 10); an invalid or non-positive value means the default."""
+    return _limit_bytes("ELM_MAX_UPLOAD_MB", DEFAULT_MAX_UPLOAD_MB)
 
 
 def download_timeout() -> float:
@@ -272,3 +288,251 @@ async def _download(id: str, attachment: str, dest: str, overwrite: bool) -> dic
                 return await _save(resp, uri, target, chosen["name"], overwrite)
         await oslc._reauthenticate(client, generation)
     raise RuntimeError("unreachable")  # pragma: no cover
+
+
+# ---------------------------------------------------------------------------------------------
+# Upload (SPEC-attachment-upload, #97): the only way a local file leaves the machine, so it is opt-in.
+# ---------------------------------------------------------------------------------------------
+_UPLOAD_SERVICE = "/ccm/service/com.ibm.team.workitem.service.internal.rest.IAttachmentRestService/"
+
+
+def _upload_source(path: str) -> tuple[Path, int]:
+    """Resolve ``path`` inside ELM_UPLOAD_DIR and check it is a regular file within the size limit (by stat, no open).
+
+    This is only the first filter: the bytes come from ``_read_upload``, which opens the file ONCE (no symlink
+    follow, non-blocking), re-checks type and size on the open descriptor and reads at most limit + 1 bytes from it.
+    Notes: a hardlink to a sensitive file inside the folder is accepted (whoever controls the folder decides); an
+    empty file is accepted; a relative path is resolved against the current directory; ``ELM_UPLOAD_DIR=/`` allows
+    everything; the POST timeout is the client's (60 s).
+    """
+    root = _upload_root()
+    label = Path(path).name or "the file"
+    try:
+        real = Path(path).expanduser().resolve()
+    except (OSError, RuntimeError):
+        raise ValueError(f"Cannot upload '{label}': the path cannot be resolved.") from None
+    label = real.name or label
+    if real != root and root not in real.parents:
+        raise ValueError(f"Refusing to upload '{label}': it is outside ELM_UPLOAD_DIR.")
+    try:
+        info = real.stat()
+    except OSError:
+        raise ValueError(f"Cannot upload '{label}': it does not exist or cannot be read.") from None
+    if not stat.S_ISREG(info.st_mode):  # before any open: opening a FIFO would block
+        raise ValueError(f"Cannot upload '{label}': it is not a regular file.")
+    if info.st_size > max_upload_bytes():
+        raise ValueError(f"Cannot upload '{label}': {info.st_size} bytes is above the limit (ELM_MAX_UPLOAD_MB).")
+    return real, info.st_size
+
+
+def _upload_root() -> Path:
+    """ELM_UPLOAD_DIR resolved; ValueError ("disabled") when unset, before any other path is resolved."""
+    raw = os.environ.get("ELM_UPLOAD_DIR", "").strip()
+    if not raw:
+        raise ValueError(
+            "upload_attachment is disabled: set ELM_UPLOAD_DIR to the folder files may be uploaded from "
+            "(reading a local file to send it to the server is refused by default)."
+        )
+    try:
+        return Path(raw).expanduser().resolve()
+    except (OSError, RuntimeError):
+        raise ValueError("upload_attachment is disabled: ELM_UPLOAD_DIR cannot be resolved.") from None
+
+
+def _upload_name(name: str | None, source: Path) -> str:
+    """Name to send: ``name`` (blank counts as not given) or the source base name; base name only, no control or format characters."""
+    raw = source.name if name is None or not name.strip() else name
+    cleaned = "".join(c for c in raw if ord(c) >= 32 and ord(c) != 127 and unicodedata.category(c) != "Cf")
+    result = safe_base_name(cleaned)
+    if result is None or not result.strip("."):
+        raise ValueError("The attachment name is empty after removing path and control characters.")
+    return result
+
+
+def _read_upload(source: Path) -> bytes:
+    """Open ``source`` once and read from that descriptor: never follows a symlink swapped in after the validation.
+
+    Reads at most limit + 1 bytes (more than the limit is refused). Where ``/proc/self/fd`` exists the real path of
+    the descriptor must still be inside ELM_UPLOAD_DIR. Without it (Windows) a swap of an intermediate DIRECTORY
+    between validation and open remains possible; that residual window is accepted and documented.
+    """
+    label = source.name or "the file"
+    root = _upload_root()
+    limit = max_upload_bytes()
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    try:
+        fd = os.open(source, flags)
+    except OSError:
+        raise ValueError(f"Cannot upload '{label}': the file cannot be opened (or is a symbolic link).") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Cannot upload '{label}': it is not a regular file.")
+        if info.st_size > limit:
+            raise ValueError(f"Cannot upload '{label}': {info.st_size} bytes is above the limit (ELM_MAX_UPLOAD_MB).")
+        proc = f"/proc/self/fd/{fd}"
+        if os.path.islink(proc):
+            real = Path(os.readlink(proc))
+            if real != root and root not in real.parents:
+                raise ValueError(f"Refusing to upload '{label}': it is outside ELM_UPLOAD_DIR.")
+        chunks: list[bytes] = []
+        total = 0
+        while total <= limit:
+            chunk = os.read(fd, min(_CHUNK, limit + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > limit:
+            raise ValueError(f"Cannot upload '{label}': it is above the limit (ELM_MAX_UPLOAD_MB).")
+        return b"".join(chunks)
+    except OSError:
+        raise ValueError(f"Cannot upload '{label}': the file cannot be read.") from None
+    finally:
+        os.close(fd)
+
+
+def _project_area_id(item: dict) -> str:
+    for key in ("rtc_cm:projectArea", "process:projectArea"):
+        uri = oslc._resource_uri(item.get(key))
+        if uri and uri.rstrip("/").rsplit("/", 1)[-1]:
+            return uri.rstrip("/").rsplit("/", 1)[-1]
+    raise ValueError("The work item does not say which project area it belongs to; nothing was uploaded.")
+
+
+def _uploaded_file(resp: httpx.Response, sent: str = "") -> dict:
+    """First file of the JSON the upload answers inside ``<textarea>`` (the body is HTML); ValueError if unreadable.
+
+    The raw text is parsed first and the HTML entities are undone only if that fails; the LAST ``</textarea>`` closes it.
+    """
+    text = resp.text
+    start = text.find("<textarea")
+    begin = text.find(">", start) + 1 if start >= 0 else 0
+    end = text.rfind("</textarea>") if begin else -1
+    body = text[begin:end] if end >= begin > 0 else ""
+    bad = (
+        f"The upload answer has no readable attachment URL; the attachment was not linked, and an orphan "
+        f"attachment may have been created (sent name: '{sent}')."
+    )
+    try:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            data = json.loads(html.unescape(body))
+        entry = data["files"][0]
+        url = entry["url"]
+    except (ValueError, AttributeError, LookupError, TypeError):
+        raise ValueError(bad) from None
+    if not isinstance(url, str) or not url or not isinstance(entry, dict):
+        raise ValueError(bad)
+    return entry
+
+
+MAX_CONCURRENT_METADATA = 8
+MAX_NAME_CHECK = 100
+
+
+async def _same_name_exists(client: httpx.AsyncClient, existing: list, sent: str) -> bool | None:
+    """True/False if a linked attachment already has the name ``sent``; None if it could not be checked.
+
+    None: more than MAX_NAME_CHECK attachments, or any metadata read failed. Never raises.
+    """
+    if not existing:
+        return False
+    if len(existing) > MAX_NAME_CHECK:
+        return None
+    gate = asyncio.Semaphore(MAX_CONCURRENT_METADATA)
+
+    async def read(ref) -> dict:
+        async with gate:
+            return await _metadata(client, ref)
+
+    results = await asyncio.gather(*(read(ref) for ref in existing), return_exceptions=True)
+    if any(isinstance(r, BaseException) for r in results):
+        return None
+    return any(r["name"] == sent for r in results)
+
+
+_CONTENT_TYPES = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".xml": "application/xml",
+    ".zip": "application/zip",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".html": "text/html",
+}
+
+
+def _content_type(filename: str) -> str:
+    """Built-in table first (case-insensitive extension), then the system ``mimetypes``, then octet-stream."""
+    ext = os.path.splitext(filename)[1].lower()
+    return _CONTENT_TYPES.get(ext) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
+async def upload_attachment(id: str, path: str, name: str | None = None) -> dict:
+    """Upload a LOCAL file (inside ELM_UPLOAD_DIR) and link it to work item ``id``.
+
+    The file is opened once without following symlinks and read from that descriptor (see ``_read_upload``).
+    Accepted by design: hardlinks inside the folder, empty files; a relative path is resolved against the current
+    directory; ``ELM_UPLOAD_DIR=/`` allows everything; the POST timeout is the client's (60 s). Without
+    ``/proc/self/fd`` (Windows) a swap of an intermediate directory right after the validation is a residual window.
+    The content type comes from a built-in table before the system registry, so it does not depend on the OS.
+    """
+    source, _ = _upload_source(path)
+    sent = _upload_name(name, source)
+    data = _read_upload(source)
+    mime = _content_type(sent)
+    client = await oslc.get_client()
+    uri = oslc.workitem_uri(id)
+    item, etag = await oslc._read_item(client, uri, "upload_attachment")
+    if not etag:
+        raise ValueError(f"Server did not return an ETag for work item '{uri}'. Nothing was uploaded.")
+    project = _project_area_id(item)
+    existing = oslc._as_list(item.get(ATTACHMENT_LINK))
+    same_name = await _same_name_exists(client, existing, sent)
+    service = f"{oslc.settings.elm_url}{_UPLOAD_SERVICE}"
+    resp = await oslc.fetch(
+        client,
+        "POST",
+        service,
+        "upload_attachment",
+        params={"projectId": project, "multiple": "true"},
+        files={"file": (sent, data, mime)},
+    )
+    entry = _uploaded_file(resp, sent)
+    url = oslc.assert_same_origin(entry["url"])
+    try:
+        await oslc._put_partial(
+            client, uri, etag, item, {ATTACHMENT_LINK: [*existing, {"rdf:resource": url}]}, "upload_attachment"
+        )
+    except Exception as exc:
+        raise ValueError(
+            f"The file was uploaded but not linked to work item {id}: the attachment {url} is orphaned "
+            f"(not linked) and was not resent. Link step: {exc}"
+        ) from exc
+    result = {
+        "id": entry.get("id"),
+        "name": sent,
+        "uri": url,
+        "size": entry.get("size", len(data)),
+        "type": entry.get("type") or mime,
+        "linked": True,
+        "same_name_exists": same_name,
+    }
+    return result
