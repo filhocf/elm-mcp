@@ -453,6 +453,32 @@ async def _same_name_exists(client: httpx.AsyncClient, existing: list, sent: str
     return any(r["name"] == sent for r in results)
 
 
+_CONTENT_TYPES = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".xml": "application/xml",
+    ".zip": "application/zip",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".html": "text/html",
+}
+
+
+def _content_type(filename: str) -> str:
+    """Built-in table first (case-insensitive extension), then the system ``mimetypes``, then octet-stream."""
+    ext = os.path.splitext(filename)[1].lower()
+    return _CONTENT_TYPES.get(ext) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
 async def upload_attachment(id: str, path: str, name: str | None = None) -> dict:
     """Upload a LOCAL file (inside ELM_UPLOAD_DIR) and link it to work item ``id``.
 
@@ -460,11 +486,12 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
     Accepted by design: hardlinks inside the folder, empty files; a relative path is resolved against the current
     directory; ``ELM_UPLOAD_DIR=/`` allows everything; the POST timeout is the client's (60 s). Without
     ``/proc/self/fd`` (Windows) a swap of an intermediate directory right after the validation is a residual window.
+    The content type comes from a built-in table before the system registry, so it does not depend on the OS.
     """
     source, _ = _upload_source(path)
     sent = _upload_name(name, source)
     data = _read_upload(source)
-    mime = mimetypes.guess_type(sent)[0] or "application/octet-stream"
+    mime = _content_type(sent)
     client = await oslc.get_client()
     uri = oslc.workitem_uri(id)
     item, etag = await oslc._read_item(client, uri, "upload_attachment")
