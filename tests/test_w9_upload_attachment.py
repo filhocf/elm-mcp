@@ -559,6 +559,83 @@ async def test_content_type_is_deduced_from_the_explicit_name_when_given(alm, up
     assert multipart(alm.posts[0])[1] == DOCX_MIME
 
 
+@pytest.fixture
+def no_os_mime(monkeypatch):
+    """Simulates an OS (e.g. Windows CI) whose mimetypes registry knows no extension."""
+    import mimetypes
+
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *a, **k: (None, None))
+
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+FIXED_TABLE = [
+    ("a.docx", DOCX_MIME),
+    ("a.xlsx", XLSX_MIME),
+    ("a.pptx", PPTX_MIME),
+    ("a.pdf", "application/pdf"),
+    ("a.txt", "text/plain"),
+    ("a.md", "text/markdown"),
+    ("a.csv", "text/csv"),
+    ("a.json", "application/json"),
+    ("a.zip", "application/zip"),
+    ("a.png", "image/png"),
+    ("a.jpg", "image/jpeg"),
+    ("a.jpeg", "image/jpeg"),
+    ("a.gif", "image/gif"),
+    ("a.svg", "image/svg+xml"),
+    ("a.html", "text/html"),
+]
+
+
+@pytest.mark.parametrize(("file_name", "expected"), FIXED_TABLE)
+async def test_fixed_table_gives_the_type_when_the_os_registry_knows_nothing(
+    alm, updir, no_os_mime, file_name, expected
+):
+    await server.upload_attachment("100", str(write(updir, file_name)))
+    assert multipart(alm.posts[0])[1] == expected
+
+
+async def test_xml_is_an_xml_type_not_octet_stream_when_the_os_registry_knows_nothing(alm, updir, no_os_mime):
+    await server.upload_attachment("100", str(write(updir, "a.xml")))
+    assert multipart(alm.posts[0])[1] in ("application/xml", "text/xml")
+
+
+@pytest.mark.parametrize(
+    ("file_name", "expected"), [("A.DOCX", DOCX_MIME), ("R.PdF", "application/pdf"), ("X.JPG", "image/jpeg")]
+)
+async def test_fixed_table_ignores_extension_case_without_os_registry(alm, updir, no_os_mime, file_name, expected):
+    await server.upload_attachment("100", str(write(updir, file_name)))
+    assert multipart(alm.posts[0])[1] == expected
+
+
+async def test_fixed_table_wins_over_the_os_registry(alm, updir, monkeypatch):
+    import mimetypes
+
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *a, **k: ("application/x-os-says-otherwise", None))
+    await server.upload_attachment("100", str(write(updir, "a.docx")))
+    assert multipart(alm.posts[0])[1] == DOCX_MIME
+
+
+async def test_extension_outside_the_table_uses_the_os_registry(alm, updir, monkeypatch):
+    import mimetypes
+
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *a, **k: ("application/x-foo", None))
+    await server.upload_attachment("100", str(write(updir, "a.foo")))
+    assert multipart(alm.posts[0])[1] == "application/x-foo"
+
+
+@pytest.mark.parametrize("file_name", ["a.zzzq", "noext"])
+async def test_unknown_everywhere_falls_back_to_octet_stream(alm, updir, no_os_mime, file_name):
+    await server.upload_attachment("100", str(write(updir, file_name)))
+    assert multipart(alm.posts[0])[1] == "application/octet-stream"
+
+
+async def test_explicit_name_extension_picks_the_type_without_os_registry(alm, updir, no_os_mime):
+    await server.upload_attachment("100", str(write(updir, "orig.zzqq")), "doc.docx")
+    assert multipart(alm.posts[0])[1] == DOCX_MIME
+
+
 # ======================================================================
 # 9. duplicate name
 # ======================================================================
