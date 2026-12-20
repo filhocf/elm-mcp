@@ -18,6 +18,7 @@ import re
 import shutil
 import stat
 import tempfile
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -296,16 +297,21 @@ _UPLOAD_SERVICE = "/ccm/service/com.ibm.team.workitem.service.internal.rest.IAtt
 
 
 def _upload_source(path: str) -> tuple[Path, int]:
-    """Resolve ``path`` inside ELM_UPLOAD_DIR and check it is a regular file within the size limit (by stat, no open)."""
-    raw = os.environ.get("ELM_UPLOAD_DIR", "").strip()
-    if not raw:
-        raise ValueError(
-            "upload_attachment is disabled: set ELM_UPLOAD_DIR to the folder files may be uploaded from "
-            "(reading a local file to send it to the server is refused by default)."
-        )
-    root = Path(raw).expanduser().resolve()
-    real = Path(path).expanduser().resolve()
-    label = real.name or "the file"
+    """Resolve ``path`` inside ELM_UPLOAD_DIR and check it is a regular file within the size limit (by stat, no open).
+
+    This is only the first filter: the bytes come from ``_read_upload``, which opens the file ONCE (no symlink
+    follow, non-blocking), re-checks type and size on the open descriptor and reads at most limit + 1 bytes from it.
+    Notes: a hardlink to a sensitive file inside the folder is accepted (whoever controls the folder decides); an
+    empty file is accepted; a relative path is resolved against the current directory; ``ELM_UPLOAD_DIR=/`` allows
+    everything; the POST timeout is the client's (60 s).
+    """
+    root = _upload_root()
+    label = Path(path).name or "the file"
+    try:
+        real = Path(path).expanduser().resolve()
+    except (OSError, RuntimeError):
+        raise ValueError(f"Cannot upload '{label}': the path cannot be resolved.") from None
+    label = real.name or label
     if real != root and root not in real.parents:
         raise ValueError(f"Refusing to upload '{label}': it is outside ELM_UPLOAD_DIR.")
     try:
@@ -319,22 +325,71 @@ def _upload_source(path: str) -> tuple[Path, int]:
     return real, info.st_size
 
 
+def _upload_root() -> Path:
+    """ELM_UPLOAD_DIR resolved; ValueError ("disabled") when unset, before any other path is resolved."""
+    raw = os.environ.get("ELM_UPLOAD_DIR", "").strip()
+    if not raw:
+        raise ValueError(
+            "upload_attachment is disabled: set ELM_UPLOAD_DIR to the folder files may be uploaded from "
+            "(reading a local file to send it to the server is refused by default)."
+        )
+    try:
+        return Path(raw).expanduser().resolve()
+    except (OSError, RuntimeError):
+        raise ValueError("upload_attachment is disabled: ELM_UPLOAD_DIR cannot be resolved.") from None
+
+
 def _upload_name(name: str | None, source: Path) -> str:
-    """Name to send: ``name`` (blank counts as not given) or the source base name; base name only, no control characters."""
+    """Name to send: ``name`` (blank counts as not given) or the source base name; base name only, no control or format characters."""
     raw = source.name if name is None or not name.strip() else name
-    cleaned = "".join(c for c in raw if ord(c) >= 32 and ord(c) != 127)
+    cleaned = "".join(c for c in raw if ord(c) >= 32 and ord(c) != 127 and unicodedata.category(c) != "Cf")
     result = safe_base_name(cleaned)
-    if result is None:
+    if result is None or not result.strip("."):
         raise ValueError("The attachment name is empty after removing path and control characters.")
     return result
 
 
 def _read_upload(source: Path) -> bytes:
+    """Open ``source`` once and read from that descriptor: never follows a symlink swapped in after the validation.
+
+    Reads at most limit + 1 bytes (more than the limit is refused). Where ``/proc/self/fd`` exists the real path of
+    the descriptor must still be inside ELM_UPLOAD_DIR. Without it (Windows) a swap of an intermediate DIRECTORY
+    between validation and open remains possible; that residual window is accepted and documented.
+    """
+    label = source.name or "the file"
+    root = _upload_root()
+    limit = max_upload_bytes()
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with source.open("rb") as fh:
-            return fh.read()
+        fd = os.open(source, flags)
     except OSError:
-        raise ValueError(f"Cannot upload '{source.name}': the file cannot be read.") from None
+        raise ValueError(f"Cannot upload '{label}': the file cannot be opened (or is a symbolic link).") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Cannot upload '{label}': it is not a regular file.")
+        if info.st_size > limit:
+            raise ValueError(f"Cannot upload '{label}': {info.st_size} bytes is above the limit (ELM_MAX_UPLOAD_MB).")
+        proc = f"/proc/self/fd/{fd}"
+        if os.path.islink(proc):
+            real = Path(os.readlink(proc))
+            if real != root and root not in real.parents:
+                raise ValueError(f"Refusing to upload '{label}': it is outside ELM_UPLOAD_DIR.")
+        chunks: list[bytes] = []
+        total = 0
+        while total <= limit:
+            chunk = os.read(fd, min(_CHUNK, limit + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > limit:
+            raise ValueError(f"Cannot upload '{label}': it is above the limit (ELM_MAX_UPLOAD_MB).")
+        return b"".join(chunks)
+    except OSError:
+        raise ValueError(f"Cannot upload '{label}': the file cannot be read.") from None
+    finally:
+        os.close(fd)
 
 
 def _project_area_id(item: dict) -> str:
@@ -345,20 +400,31 @@ def _project_area_id(item: dict) -> str:
     raise ValueError("The work item does not say which project area it belongs to; nothing was uploaded.")
 
 
-def _uploaded_file(resp: httpx.Response) -> dict:
-    """First file of the JSON the upload answers inside ``<textarea>`` (the body is HTML); ValueError if unreadable."""
+def _uploaded_file(resp: httpx.Response, sent: str = "") -> dict:
+    """First file of the JSON the upload answers inside ``<textarea>`` (the body is HTML); ValueError if unreadable.
+
+    The raw text is parsed first and the HTML entities are undone only if that fails; the LAST ``</textarea>`` closes it.
+    """
     text = resp.text
     start = text.find("<textarea")
     begin = text.find(">", start) + 1 if start >= 0 else 0
-    end = text.find("</textarea>", begin) if begin else -1
+    end = text.rfind("</textarea>") if begin else -1
+    body = text[begin:end] if end >= begin > 0 else ""
+    bad = (
+        f"The upload answer has no readable attachment URL; the attachment was not linked, and an orphan "
+        f"attachment may have been created (sent name: '{sent}')."
+    )
     try:
-        files = json.loads(html.unescape(text[begin:end])).get("files") if end >= 0 else None
-        entry = files[0]
+        try:
+            data = json.loads(body)
+        except ValueError:
+            data = json.loads(html.unescape(body))
+        entry = data["files"][0]
         url = entry["url"]
     except (ValueError, AttributeError, LookupError, TypeError):
-        raise ValueError("The upload answer has no readable attachment URL; the attachment was not linked.") from None
+        raise ValueError(bad) from None
     if not isinstance(url, str) or not url or not isinstance(entry, dict):
-        raise ValueError("The upload answer has no readable attachment URL; the attachment was not linked.")
+        raise ValueError(bad)
     return entry
 
 
@@ -371,12 +437,16 @@ def _title_name(ref) -> str:
 
 
 async def upload_attachment(id: str, path: str, name: str | None = None) -> dict:
-    """Upload a LOCAL file (inside ELM_UPLOAD_DIR) and link it to work item ``id``."""
+    """Upload a LOCAL file (inside ELM_UPLOAD_DIR) and link it to work item ``id``.
+
+    The file is opened once without following symlinks and read from that descriptor (see ``_read_upload``).
+    Accepted by design: hardlinks inside the folder, empty files; a relative path is resolved against the current
+    directory; ``ELM_UPLOAD_DIR=/`` allows everything; the POST timeout is the client's (60 s). Without
+    ``/proc/self/fd`` (Windows) a swap of an intermediate directory right after the validation is a residual window.
+    """
     source, _ = _upload_source(path)
     sent = _upload_name(name, source)
     data = _read_upload(source)
-    if len(data) > max_upload_bytes():  # grew after the stat
-        raise ValueError(f"Cannot upload '{source.name}': it is above the limit (ELM_MAX_UPLOAD_MB).")
     mime = mimetypes.guess_type(sent)[0] or "application/octet-stream"
     client = await oslc.get_client()
     uri = oslc.workitem_uri(id)
@@ -393,14 +463,14 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
         params={"projectId": project, "multiple": "true"},
         files={"file": (sent, data, mime)},
     )
-    entry = _uploaded_file(resp)
+    entry = _uploaded_file(resp, sent)
     url = oslc.assert_same_origin(entry["url"])
     existing = oslc._as_list(item.get(ATTACHMENT_LINK))
     try:
         await oslc._put_partial(
             client, uri, etag, item, {ATTACHMENT_LINK: [*existing, {"rdf:resource": url}]}, "upload_attachment"
         )
-    except ValueError as exc:
+    except Exception as exc:
         raise ValueError(
             f"The file was uploaded but not linked to work item {id}: the attachment {url} is orphaned "
             f"(not linked) and was not resent. Link step: {exc}"
