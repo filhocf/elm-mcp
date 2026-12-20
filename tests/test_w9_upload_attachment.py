@@ -1102,3 +1102,35 @@ def test_read_upload_never_asks_for_more_than_chunk_nor_reads_past_limit_plus_on
         attachments._read_upload(target)
     assert asked and max(asked) <= attachments._CHUNK
     assert sum(got) <= limit + 1
+
+
+async def test_a_link_to_another_host_is_never_fetched_and_the_upload_still_happens(alm, updir):
+    alm.item.setdefault(LINK, []).append({"rdf:resource": "https://evil.example.org/a", "dcterms:title": "x"})
+    r = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert alm.foreign.call_count == 0
+    assert r["same_name_exists"] is None
+    assert len(alm.posts) == 1
+
+
+@pytest.mark.parametrize("bad", [{"dcterms:title": "x"}, "junk", 5, None, {"rdf:resource": 7}, {"rdf:resource": ""}])
+async def test_malformed_attachment_links_make_the_name_check_unknown_but_never_block_the_upload(alm, updir, bad):
+    alm.item[LINK] = [bad]
+    r = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert r["same_name_exists"] is None
+    assert len(alm.posts) == 1
+
+
+@pytest.mark.parametrize("t", [5, ["a"], {"x": 1}, None])
+async def test_non_text_attachment_metadata_title_never_breaks_the_upload(alm, updir, t):
+    alm.add_attachment("_A", "a.txt", 1001)
+    alm.meta["_A"] = httpx.Response(200, json={"dcterms:identifier": 1001, "dcterms:title": t})
+    r = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert r["same_name_exists"] in (None, False)
+    assert len(alm.posts) == 1
+
+
+async def test_a_failing_metadata_read_does_not_leak_the_local_path_in_the_result(alm, updir):
+    alm.add_attachment("_A", "a.txt", 1001)
+    alm.meta["_A"] = httpx.Response(500, text="boom")
+    r = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert str(updir) not in str(r)
