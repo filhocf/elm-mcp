@@ -30,7 +30,7 @@ Permitir que um agente anexe um arquivo local (por exemplo um documento Word) a 
 - SE a resposta do envio não trouxer `files[0].url` legível, ENTÃO o sistema DEVE levantar `ToolError` sem tentar ligar nada.
 - SE o envio der certo e a ligação falhar, ENTÃO o sistema DEVE levantar `ToolError` dizendo que o arquivo foi enviado, informando o URI do anexo e que ele ficou sem ligação, e NÃO DEVE reenviar o arquivo automaticamente.
 - O sistema NÃO DEVE reenviar o POST do arquivo mais de uma vez por chamada (a política de reautenticação única de `_request` vale e é o limite).
-- ONDE o work item já tiver anexo com o mesmo nome, o sistema DEVE enviar mesmo assim e DEVE avisar no retorno (`same_name_exists: true`); a decisão de não duplicar é de quem chama, que dispõe de `list_attachments`.
+- ONDE o work item já tiver anexo com o mesmo nome, o sistema DEVE enviar mesmo assim e DEVE avisar no retorno (`same_name_exists: true`, ver "Nome repetido"); a decisão de não duplicar é de quem chama, que dispõe de `list_attachments`.
 - O sistema NÃO DEVE registrar em log nem devolver caminho absoluto do arquivo local além do nome base, nem cabeçalhos de autenticação.
 - O sistema DEVE ficar dentro da mesma origem do servidor configurado (`assert_same_origin`) e NÃO DEVE seguir a URL do anexo devolvida se ela estiver em outra origem.
 
@@ -51,6 +51,12 @@ Permitir que um agente anexe um arquivo local (por exemplo um documento Word) a 
 - SE a resolução do caminho falhar (laço de links, `OSError`), ENTÃO a mensagem DEVE trazer só o nome base, nunca o caminho absoluto.
 - O nome DEVE perder também os caracteres Unicode da categoria `Cf` (inclui sobreposição bidirecional e largura zero); nome só de pontos é recusado.
 - Documentar (sem mudar o comportamento): hardlink para arquivo sensível dentro da pasta é aceito (quem controla a pasta decide); arquivo vazio é aceito; caminho relativo é resolvido contra o diretório corrente; `ELM_UPLOAD_DIR=/` libera tudo; o tempo limite do POST é o do cliente (60 s).
+
+## Nome repetido (aceitação viva, 21/dez/2026)
+- Achado: no ALM real o `dcterms:title` do link de anexo traz o URI do anexo, não o nome do arquivo; os metadados do anexo (`dcterms:title` do recurso, com o prefixo `<id>: `) trazem o nome.
+- Para detectar nome repetido, o sistema DEVE ler os metadados dos anexos já ligados ao work item (o mesmo caminho de `list_attachments`), com no máximo 8 leituras simultâneas e até 100 anexos, ANTES do envio, e comparar o nome (exato, sobre o nome já limpo).
+- O retorno DEVE trazer sempre `same_name_exists`: `true` se algum anexo existente tem o mesmo nome, `false` se nenhum tem, e `null` se a verificação não pôde ser feita (mais de 100 anexos ou falha ao ler algum metadado). A falha nessa verificação NÃO DEVE impedir o envio.
+- O sistema NÃO DEVE usar o `dcterms:title` do link como nome.
 
 ## Fora de escopo
 - Remover ou substituir anexo (o servidor não permite remover o anexo órfão por esta via).
