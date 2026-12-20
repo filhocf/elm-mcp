@@ -12,6 +12,7 @@ The ALM is a small respx fake (``Upload``) that reproduces the formats seen in t
 Neutral values only (https://elm.example.com, jdoe, fictitious UUIDs).
 """
 
+import asyncio
 import builtins
 import contextlib
 import io
@@ -870,3 +871,101 @@ async def test_name_made_only_of_dots_is_refused_without_network(alm, updir, bad
     with pytest.raises(ToolError):
         await server.upload_attachment("100", str(write(updir, "orig.txt")), bad)
     assert alm.network_calls() == []
+
+
+# ======================================================================
+# 11. Defesa em profundidade do upload_attachment (G5): cada camada sozinha
+# ======================================================================
+HAS_PROC_FD = os.path.isdir("/proc/self/fd")
+
+
+def _no_proc_check(monkeypatch) -> None:
+    """Turn off the ``/proc/self/fd`` real-path check (islink says False for it); other paths unchanged."""
+    real = os.path.islink
+    monkeypatch.setattr(os.path, "islink", lambda p: False if str(p).startswith("/proc/self/fd") else real(p))
+
+
+@POSIX_ONLY
+@pytest.mark.skipif(not HAS_PROC_FD, reason="needs /proc/self/fd")
+async def test_intermediate_directory_swapped_for_a_symlink_is_refused_as_outside_the_upload_dir(
+    alm, updir, tmp_path, monkeypatch
+):
+    out = tmp_path / "out"
+    out.mkdir()
+    write(out, "f.txt", SECRET)
+    sub = updir / "sub"
+    sub.mkdir()
+    target = write(sub, "f.txt", b"inside")
+
+    def swap():
+        sub.rename(updir / "sub.orig")
+        sub.symlink_to(out, target_is_directory=True)
+
+    _swap_after_validation(monkeypatch, swap)
+    with pytest.raises(ToolError, match="outside ELM_UPLOAD_DIR"):
+        await server.upload_attachment("100", str(target))
+    assert all(SECRET not in post.content for post in alm.posts)
+
+
+@POSIX_ONLY
+async def test_o_nofollow_alone_refuses_a_file_swapped_for_a_symlink(alm, updir, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    secret = write(out, "secret.txt", SECRET)
+    target = write(updir, "swap.txt", b"x")
+
+    def swap():
+        target.unlink()
+        target.symlink_to(secret)
+
+    _no_proc_check(monkeypatch)
+    _swap_after_validation(monkeypatch, swap)
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(target))
+    assert alm.posts == []
+
+
+@POSIX_ONLY
+async def test_fifo_swapped_in_after_validation_is_refused_without_hanging(alm, updir, monkeypatch):
+    target = write(updir, "pipe.txt", b"x")
+
+    def swap():
+        target.unlink()
+        os.mkfifo(target)
+
+    _swap_after_validation(monkeypatch, swap)
+    try:
+        with pytest.raises(ToolError, match="not a regular file"):
+            await asyncio.wait_for(server.upload_attachment("100", str(target)), timeout=10)
+    except asyncio.TimeoutError:
+        pytest.fail("upload_attachment hung on a FIFO")
+    assert alm.posts == []
+
+
+def test_read_upload_never_asks_for_more_than_chunk_nor_reads_past_limit_plus_one(updir, monkeypatch):
+    from types import SimpleNamespace
+
+    from elm_mcp import attachments
+
+    monkeypatch.setenv("ELM_MAX_UPLOAD_MB", "1")
+    limit = attachments.max_upload_bytes()
+    target = write(updir, "big.bin", b"z" * (limit + 3 * attachments._CHUNK))
+    real_fstat, real_read = os.fstat, os.read
+    asked: list[int] = []
+    got: list[int] = []
+
+    def fake_fstat(fd):  # the file "grew" after the size check: fstat reports it as empty
+        return SimpleNamespace(st_mode=real_fstat(fd).st_mode, st_size=0)
+
+    def spy_read(fd, n):
+        asked.append(n)
+        data = real_read(fd, n)
+        got.append(len(data))
+        return data
+
+    monkeypatch.setattr(os, "fstat", fake_fstat)
+    monkeypatch.setattr(os, "read", spy_read)
+    with pytest.raises(ValueError, match="above the limit"):
+        attachments._read_upload(target)
+    assert asked and max(asked) <= attachments._CHUNK
+    assert sum(got) <= limit + 1
