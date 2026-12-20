@@ -1,0 +1,629 @@
+"""G3 (RED) tests for SPEC-attachment-upload (issue #97): ``upload_attachment(id, path, name=None)``.
+
+Derived from docs/specs/SPEC-attachment-upload.md, not from code. The tool does not exist yet, so every test
+fails today (``server.upload_attachment`` is reached by attribute INSIDE each test: one failure per test).
+
+The ALM is a small respx fake (``Upload``) that reproduces the formats seen in the G0 spike:
+  * GET of the work item as JSON with an ETag and, for the project area, ``rtc_cm:projectArea`` /
+    ``process:projectArea`` (a UUID that differs from the discovery one, to prove it comes from the item);
+  * POST multipart to ``.../IAttachmentRestService/?projectId=<uuid>&multiple=true`` answered 200 ``text/html``
+    with the JSON inside ``<textarea>``;
+  * PUT (partial, ``?oslc.properties=``) of the work item conditioned on ``If-Match``.
+Neutral values only (https://elm.example.com, jdoe, fictitious UUIDs).
+"""
+
+import builtins
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+import httpx
+import pytest
+import respx
+from mcp.server.mcpserver.exceptions import ToolError
+
+from elm_mcp import server
+from elm_mcp.auth import close_client
+
+from . import w2_fixtures as w2
+from .w5_fixtures import BASE, FOREIGN, att_uri
+
+LINK = "rtc_cm:com.ibm.team.workitem.linktype.attachment.attachment"
+SERVICE = f"{BASE}/ccm/service/com.ibm.team.workitem.service.internal.rest.IAttachmentRestService/"
+PA_UUID = "_ItemPa9UuidXyz"
+NEW_URI = att_uri("_NEWATT1")
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+ETAG = '"etag-7"'
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions/FIFO semantics")
+
+
+@pytest.fixture(autouse=True)
+async def _cfg(monkeypatch):
+    monkeypatch.setattr("elm_mcp.config.settings.elm_url", BASE)
+    monkeypatch.delenv("ELM_UPLOAD_DIR", raising=False)
+    monkeypatch.delenv("ELM_MAX_UPLOAD_MB", raising=False)
+    yield
+    await close_client()
+
+
+@pytest.fixture
+def updir(tmp_path, monkeypatch) -> Path:
+    """The directory ELM_UPLOAD_DIR points to."""
+    d = tmp_path / "up"
+    d.mkdir()
+    monkeypatch.setenv("ELM_UPLOAD_DIR", str(d))
+    return d
+
+
+def upload_html(url: str = NEW_URI, name: str = "teste.txt", size: int = 22, mime: str = "text/plain") -> str:
+    body = {"files": [{"size": size, "name": name, "id": 145407, "type": mime, "uuid": "_NEWATT1", "url": url}]}
+    return "<html><body><textarea>" + json.dumps(body).replace("/", "\\/") + "</textarea></body></html>"
+
+
+class Upload:
+    """Stateful fake of the three calls (GET item, POST upload, PUT link) plus the form login."""
+
+    def __init__(self, router: respx.MockRouter, existing=(), upload_response=None, put_response=None):
+        self.router = router
+        self.item = w2.item_json("100")
+        self.item["rtc_cm:projectArea"] = {"rdf:resource": f"{BASE}/ccm/process/project-areas/{PA_UUID}"}
+        self.item["process:projectArea"] = {"rdf:resource": f"{BASE}/ccm/process/project-areas/{PA_UUID}"}
+        if existing:
+            self.item[LINK] = list(existing)
+        self.upload_response = upload_response or httpx.Response(
+            200, text=upload_html(), headers={"Content-Type": "text/html;charset=ISO-8859-1"}
+        )
+        self.put_response = put_response or httpx.Response(200, json=self.item)
+        self.get_queue: list[httpx.Response] = []
+        self.post_queue: list[httpx.Response] = []
+        self.gets: list[httpx.Request] = []
+        self.posts: list[httpx.Request] = []
+        self.puts: list[httpx.Request] = []
+        self.login = router.post(f"{BASE}/jts/j_security_check").mock(return_value=httpx.Response(200))
+        for url in (w2.item_uri("100"), w2.item_alias_uri("100")):
+            router.get(url).mock(side_effect=self._get)
+            router.put(url).mock(side_effect=self._put)
+        router.post(SERVICE).mock(side_effect=self._post)
+        self.foreign = router.route(host="evil.example.org").mock(return_value=httpx.Response(200, json={}))
+
+    def _get(self, request):
+        self.gets.append(request)
+        if self.get_queue:
+            return self.get_queue.pop(0)
+        return httpx.Response(200, json=self.item, headers={"ETag": ETAG})
+
+    def _post(self, request):
+        self.posts.append(request)
+        if self.post_queue:
+            return self.post_queue.pop(0)
+        return self.upload_response
+
+    def _put(self, request):
+        self.puts.append(request)
+        return self.put_response
+
+    def sequence(self) -> list[str]:
+        """Methods of every request except the form login, in order."""
+        return [c.request.method for c in self.router.calls if not c.request.url.path.endswith("/j_security_check")]
+
+    def network_calls(self) -> list:
+        return [c for c in self.router.calls if not c.request.url.path.endswith("/j_security_check")]
+
+
+@pytest.fixture
+def alm(w2_router) -> Upload:
+    return Upload(w2_router)
+
+
+def multipart(request: httpx.Request) -> tuple[str, str, bytes]:
+    """(filename, part content-type, bytes) of the single file part of a multipart request."""
+    ctype = request.headers["content-type"]
+    assert ctype.startswith("multipart/form-data")
+    boundary = ctype.split("boundary=")[1].strip('"').encode()
+    parts = [p for p in request.content.split(b"--" + boundary) if b"filename=" in p]
+    assert len(parts) == 1
+    head, _, rest = parts[0].partition(b"\r\n\r\n")
+    head_text = head.decode("utf-8")
+    filename = unquote(re.search(r'filename="([^"]*)"', head_text).group(1))
+    mime = re.search(r"(?im)^content-type:\s*(\S+)", head_text).group(1)
+    return filename, mime, rest[:-2] if rest.endswith(b"\r\n") else rest
+
+
+def write(d: Path, name: str, data: bytes = b"hello upload\n") -> Path:
+    p = d / name
+    p.write_bytes(data)
+    return p
+
+
+# ======================================================================
+# 1. success: .txt and .docx, exact sequence, project id, ETag, links
+# ======================================================================
+async def test_upload_txt_runs_get_then_post_then_put_and_returns_the_attachment(alm, updir):
+    f = write(updir, "teste.txt", b"x" * 22)
+    result = await server.upload_attachment("100", str(f))
+    assert alm.sequence() == ["GET", "POST", "PUT"]
+    assert result["id"] == 145407
+    assert result["name"] == "teste.txt"
+    assert result["uri"] == NEW_URI
+    assert result["size"] == 22
+    assert result["type"] == "text/plain"
+    assert result["linked"] is True
+
+
+async def test_upload_docx_sends_the_ooxml_mime_filename_and_identical_bytes(alm, updir):
+    data = b"PK\x03\x04" + bytes(range(256)) * 8 + b"\x00\xff"
+    f = write(updir, "relatorio.docx", data)
+    alm.upload_response = httpx.Response(200, text=upload_html(name="relatorio.docx", size=len(data), mime=DOCX_MIME))
+    result = await server.upload_attachment("100", str(f))
+    filename, mime, content = multipart(alm.posts[0])
+    assert filename == "relatorio.docx"
+    assert mime == DOCX_MIME
+    assert content == data
+    assert result["type"] == DOCX_MIME
+    assert result["size"] == len(data)
+
+
+async def test_upload_posts_to_the_service_with_the_project_id_of_the_work_item_and_multiple_true(alm, updir):
+    await server.upload_attachment("100", str(write(updir, "a.txt")))
+    params = alm.posts[0].url.params
+    assert params["projectId"] == PA_UUID
+    assert params["multiple"] == "true"
+    assert "category" not in params
+    assert alm.posts[0].url.path.endswith("/IAttachmentRestService/")
+
+
+async def test_upload_link_put_uses_the_etag_in_if_match_and_a_partial_property_update(alm, updir):
+    await server.upload_attachment("100", str(write(updir, "a.txt")))
+    put = alm.puts[0]
+    assert put.headers["If-Match"] == ETAG
+    assert put.url.params["oslc.properties"] == LINK
+    body = json.loads(put.content)
+    assert body[LINK] == [{"rdf:resource": NEW_URI}]
+
+
+async def test_upload_keeps_the_existing_attachment_links_and_appends_the_new_one(w2_router, updir):
+    old = [
+        {"rdf:resource": att_uri("_OLD1"), "dcterms:title": "1001: old1.txt"},
+        {"rdf:resource": att_uri("_OLD2"), "dcterms:title": "1002: old2.txt"},
+    ]
+    alm = Upload(w2_router, existing=old)
+    await server.upload_attachment("100", str(write(updir, "new.txt")))
+    links = json.loads(alm.puts[0].content)[LINK]
+    assert links[:2] == old
+    assert links[-1] == {"rdf:resource": NEW_URI}
+    assert len(links) == 3
+
+
+async def test_upload_returns_exactly_the_documented_keys(alm, updir):
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert {"id", "name", "uri", "size", "type", "linked"} <= set(result)
+
+
+# ======================================================================
+# 2. upload response parsing
+# ======================================================================
+@pytest.mark.parametrize(
+    "text",
+    [
+        '<html><body><textarea>{"files": []}</textarea></body></html>',
+        '<html><body><textarea>{"files": [{"name": "a.txt", "id": 1}]}</textarea></body></html>',
+        '<html><body><textarea>{"nofiles": 1}</textarea></body></html>',
+        "<html><body>Upload done</body></html>",
+        "<html><body><textarea>{not json</textarea></body></html>",
+        "",
+    ],
+    ids=["empty-files", "no-url", "no-files-key", "no-textarea", "invalid-json", "empty-body"],
+)
+async def test_unreadable_upload_response_raises_and_never_links(alm, updir, text):
+    alm.upload_response = httpx.Response(200, text=text, headers={"Content-Type": "text/html"})
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert alm.puts == []
+
+
+# ======================================================================
+# 3. link failure after upload: orphan reported, no re-upload
+# ======================================================================
+@pytest.mark.parametrize("status", [409, 412, 500])
+async def test_link_failure_names_the_orphan_uri_and_does_not_resend_the_file(w2_router, updir, status):
+    alm = Upload(w2_router, put_response=httpx.Response(status, text="boom"))
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    msg = str(exc.value)
+    assert NEW_URI in msg
+    assert re.search(r"(?i)not linked|unlinked|without (a )?link|orphan|sem liga|órfão", msg)
+    assert len(alm.posts) == 1
+
+
+# ======================================================================
+# 4. confinement
+# ======================================================================
+async def test_without_elm_upload_dir_it_refuses_before_reading_the_file_or_the_network(w2_router, tmp_path):
+    f = write(tmp_path, "a.txt")
+    with pytest.raises(ToolError, match="ELM_UPLOAD_DIR"):
+        await server.upload_attachment("100", str(f))
+    assert len(w2_router.calls) == 0
+
+
+async def test_refusal_without_elm_upload_dir_never_opens_the_file(w2_router, tmp_path, monkeypatch):
+    f = write(tmp_path, "a.txt")
+    opened = _spy_opens(monkeypatch, f)
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(f))
+    assert opened == []
+
+
+async def test_path_with_dotdot_escaping_the_upload_dir_is_refused(alm, updir):
+    outside = write(updir.parent, "secret.txt")
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(updir / ".." / outside.name))
+    assert alm.network_calls() == []
+
+
+async def test_absolute_path_outside_the_upload_dir_is_refused(alm, updir):
+    outside = write(updir.parent, "secret.txt")
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(outside))
+    assert alm.network_calls() == []
+
+
+async def test_symlink_inside_the_upload_dir_pointing_outside_is_refused(alm, updir):
+    outside = write(updir.parent, "secret.txt")
+    link = updir / "innocent.txt"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks not available")
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(link))
+    assert alm.network_calls() == []
+
+
+async def test_file_inside_a_subdirectory_of_the_upload_dir_is_accepted(alm, updir):
+    sub = updir / "sub"
+    sub.mkdir()
+    result = await server.upload_attachment("100", str(write(sub, "a.txt")))
+    assert result["linked"] is True
+
+
+async def test_upload_dir_given_with_a_dotdot_segment_still_accepts_files_inside_it(alm, updir, monkeypatch):
+    monkeypatch.setenv("ELM_UPLOAD_DIR", str(updir / "sub" / ".."))
+    (updir / "sub").mkdir()
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["linked"] is True
+
+
+# ======================================================================
+# 5. only a readable regular file
+# ======================================================================
+async def test_missing_file_is_refused_without_network(alm, updir):
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(updir / "nope.txt"))
+    assert alm.network_calls() == []
+
+
+async def test_directory_is_refused_without_network(alm, updir):
+    (updir / "adir").mkdir()
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(updir / "adir"))
+    assert alm.network_calls() == []
+
+
+@POSIX_ONLY
+async def test_fifo_is_refused_without_network_and_without_opening_it(alm, updir):
+    fifo = updir / "pipe"
+    os.mkfifo(fifo)
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(fifo))
+    assert alm.network_calls() == []
+
+
+@POSIX_ONLY
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads everything")
+async def test_unreadable_file_is_refused_without_network(alm, updir):
+    f = write(updir, "locked.txt")
+    f.chmod(0o000)
+    try:
+        with pytest.raises(ToolError):
+            await server.upload_attachment("100", str(f))
+    finally:
+        f.chmod(0o600)
+    assert alm.network_calls() == []
+
+
+# ======================================================================
+# 6. size limit, checked before reading
+# ======================================================================
+def _spy_opens(monkeypatch, target: Path) -> list:
+    """Record every attempt to open/read ``target`` through the usual Python entry points."""
+    opened: list = []
+    real = {
+        "builtins.open": builtins.open,
+        "io.open": io.open,
+        "Path.open": Path.open,
+        "Path.read_bytes": Path.read_bytes,
+        "Path.read_text": Path.read_text,
+        "os.open": os.open,
+    }
+
+    def hit(p) -> None:
+        with contextlib.suppress(TypeError, ValueError, OSError):
+            if Path(os.fspath(p)).resolve() == target.resolve():
+                opened.append(str(p))
+
+    def w_open(file, *a, **k):
+        hit(file)
+        return real["builtins.open"](file, *a, **k)
+
+    def w_ioopen(file, *a, **k):
+        hit(file)
+        return real["io.open"](file, *a, **k)
+
+    def w_pathopen(self, *a, **k):
+        hit(self)
+        return real["Path.open"](self, *a, **k)
+
+    def w_rb(self, *a, **k):
+        hit(self)
+        return real["Path.read_bytes"](self, *a, **k)
+
+    def w_rt(self, *a, **k):
+        hit(self)
+        return real["Path.read_text"](self, *a, **k)
+
+    def w_osopen(path, *a, **k):
+        hit(path)
+        return real["os.open"](path, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", w_open)
+    monkeypatch.setattr(io, "open", w_ioopen)
+    monkeypatch.setattr(Path, "open", w_pathopen)
+    monkeypatch.setattr(Path, "read_bytes", w_rb)
+    monkeypatch.setattr(Path, "read_text", w_rt)
+    monkeypatch.setattr(os, "open", w_osopen)
+    return opened
+
+
+async def test_file_above_elm_max_upload_mb_is_refused_before_reading_it(alm, updir, monkeypatch):
+    monkeypatch.setenv("ELM_MAX_UPLOAD_MB", "0.001")  # ~1048 bytes
+    f = write(updir, "big.bin", b"z" * 2000)
+    opened = _spy_opens(monkeypatch, f)
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(f))
+    assert opened == []
+    assert alm.network_calls() == []
+
+
+async def test_file_below_elm_max_upload_mb_is_accepted(alm, updir, monkeypatch):
+    monkeypatch.setenv("ELM_MAX_UPLOAD_MB", "0.001")
+    result = await server.upload_attachment("100", str(write(updir, "small.txt", b"z" * 500)))
+    assert result["linked"] is True
+
+
+async def test_default_limit_is_10_mb_and_checks_the_size_without_reading(alm, updir, monkeypatch):
+    f = updir / "huge.bin"
+    with f.open("wb") as fh:  # sparse: only stat knows it is big
+        fh.truncate(11 * 1024 * 1024)
+    opened = _spy_opens(monkeypatch, f)
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(f))
+    assert opened == []
+    assert alm.network_calls() == []
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-5", "nan", ""])
+async def test_invalid_or_non_positive_limit_falls_back_to_the_10_mb_default(alm, updir, monkeypatch, value):
+    monkeypatch.setenv("ELM_MAX_UPLOAD_MB", value)
+    small = write(updir, "small.txt", b"z" * 2000)  # 0 / negative taken literally would refuse this
+    assert (await server.upload_attachment("100", str(small)))["linked"] is True
+    huge = updir / "huge.bin"
+    with huge.open("wb") as fh:
+        fh.truncate(11 * 1024 * 1024)
+    with pytest.raises(ToolError):  # and the default 10 still caps
+        await server.upload_attachment("100", str(huge))
+
+
+# ======================================================================
+# 7. file name
+# ======================================================================
+async def _sent_name(alm: Upload, updir: Path, file_name: str = "orig.txt", name: str | None = None) -> str:
+    f = write(updir, file_name)
+    if name is None:
+        await server.upload_attachment("100", str(f))
+    else:
+        await server.upload_attachment("100", str(f), name)
+    return multipart(alm.posts[0])[0]
+
+
+async def test_explicit_name_wins_over_the_file_name(alm, updir):
+    assert await _sent_name(alm, updir, "orig.txt", name="custom.txt") == "custom.txt"
+
+
+async def test_default_name_is_the_base_name_of_the_path(alm, updir):
+    assert await _sent_name(alm, updir, "orig.txt") == "orig.txt"
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("a/b/c.docx", "c.docx"),
+        ("..\\x.docx", "x.docx"),
+        ("../../etc/passwd.txt", "passwd.txt"),
+        ("C:\\d\\e.txt", "e.txt"),
+    ],
+)
+async def test_explicit_name_keeps_only_the_base_name(alm, updir, given, expected):
+    assert await _sent_name(alm, updir, "orig.txt", name=given) == expected
+
+
+async def test_control_characters_are_removed_from_the_name(alm, updir):
+    assert await _sent_name(alm, updir, "orig.txt", name="a\x00b\r\nc\x1f\x7f.txt") == "abc.txt"
+
+
+@pytest.mark.parametrize("bad", ["   ", "dir/", "\x00\x01\x02", "..\\"])
+async def test_name_that_ends_up_empty_is_refused_without_network(alm, updir, bad):
+    f = write(updir, "orig.txt")
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(f), bad)
+    assert alm.network_calls() == []
+
+
+async def test_accent_and_space_in_the_name_are_preserved(alm, updir):
+    assert await _sent_name(alm, updir, "orig.txt", name="relatório ação final.docx") == "relatório ação final.docx"
+
+
+@pytest.mark.parametrize("char", ["a", "á", "日"], ids=["1-byte", "2-byte", "3-byte"])
+async def test_name_longer_than_255_utf8_bytes_is_limited_never_cutting_a_character(alm, updir, char):
+    sent = await _sent_name(alm, updir, "orig.txt", name=char * 300 + ".txt")
+    assert 0 < len(sent.encode("utf-8")) <= 255
+    assert sent.encode("utf-8").decode("utf-8") == sent  # whole characters only
+    assert set(sent.removesuffix(".txt")) <= {char}
+
+
+async def test_name_of_exactly_255_bytes_is_not_changed(alm, updir):
+    name = "n" * 251 + ".txt"
+    assert len(name.encode()) == 255
+    assert await _sent_name(alm, updir, "orig.txt", name=name) == name
+
+
+# ======================================================================
+# 8. content type
+# ======================================================================
+@pytest.mark.parametrize(
+    ("file_name", "expected"),
+    [
+        ("a.txt", "text/plain"),
+        ("a.docx", DOCX_MIME),
+        ("a.zzqq", "application/octet-stream"),
+        ("noext", "application/octet-stream"),
+    ],
+)
+async def test_content_type_comes_from_the_extension_with_octet_stream_fallback(alm, updir, file_name, expected):
+    await server.upload_attachment("100", str(write(updir, file_name)))
+    assert multipart(alm.posts[0])[1] == expected
+
+
+async def test_content_type_is_deduced_from_the_explicit_name_when_given(alm, updir):
+    await server.upload_attachment("100", str(write(updir, "orig.zzqq")), "doc.docx")
+    assert multipart(alm.posts[0])[1] == DOCX_MIME
+
+
+# ======================================================================
+# 9. duplicate name
+# ======================================================================
+async def test_same_name_attachment_is_still_sent_and_flagged(w2_router, updir):
+    existing = [{"rdf:resource": att_uri("_OLD1"), "dcterms:title": "1001: report.docx"}]
+    alm = Upload(w2_router, existing=existing)
+    result = await server.upload_attachment("100", str(write(updir, "report.docx")))
+    assert result["same_name_exists"] is True
+    assert len(alm.posts) == 1
+    assert len(alm.puts) == 1
+
+
+# ======================================================================
+# 10. re-authentication
+# ======================================================================
+async def test_401_on_the_upload_post_relogs_once_and_resends_once(alm, updir):
+    alm.post_queue = [httpx.Response(401, text="expired")]
+    data = b"payload-after-relogin"
+    result = await server.upload_attachment("100", str(write(updir, "a.txt", data)))
+    assert result["linked"] is True
+    assert len(alm.posts) == 2
+    assert alm.login.call_count == 1
+    assert multipart(alm.posts[1])[2] == data  # the resend carries the full body
+    assert len(alm.puts) == 1
+
+
+async def test_second_401_on_the_upload_post_is_an_error_after_a_single_resend(alm, updir):
+    alm.upload_response = httpx.Response(401, text="expired")
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert len(alm.posts) == 2
+    assert alm.login.call_count == 1
+    assert alm.puts == []
+
+
+async def test_empty_200_on_the_initial_work_item_read_reauthenticates(alm, updir):
+    alm.get_queue = [httpx.Response(200, text="", headers={"ETag": ETAG})]
+    result = await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert result["linked"] is True
+    assert alm.login.call_count == 1
+    assert len(alm.gets) == 2
+    assert len(alm.posts) == 1
+
+
+# ======================================================================
+# 11. origin
+# ======================================================================
+async def test_attachment_url_on_another_origin_is_refused_and_never_linked_or_requested(alm, updir):
+    bad = f"{FOREIGN}/ccm/resource/itemOid/com.ibm.team.workitem.Attachment/_X"
+    alm.upload_response = httpx.Response(200, text=upload_html(url=bad))
+    with pytest.raises(ToolError):
+        await server.upload_attachment("100", str(write(updir, "a.txt")))
+    assert alm.puts == []
+    assert alm.foreign.call_count == 0
+
+
+# ======================================================================
+# 12. secrets
+# ======================================================================
+async def test_error_message_has_no_absolute_local_path_nor_auth_headers(alm, updir):
+    alm.upload_response = httpx.Response(500, text="server exploded")
+    f = write(updir, "a.txt")
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(f))
+    msg = str(exc.value)
+    assert str(updir) not in msg
+    assert str(f) not in msg
+    assert not re.search(r"(?i)authorization|cookie|x-jazz-csrf|not-a-real-password", msg)
+
+
+async def test_link_failure_message_has_no_absolute_local_path(w2_router, updir):
+    Upload(w2_router, put_response=httpx.Response(412, text="stale"))
+    f = write(updir, "a.txt")
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(f))
+    assert str(updir) not in str(exc.value)
+
+
+async def test_refusal_messages_show_only_the_base_name_of_the_local_file(alm, updir, monkeypatch):
+    monkeypatch.setenv("ELM_MAX_UPLOAD_MB", "0.001")
+    f = write(updir, "big.bin", b"z" * 2000)
+    with pytest.raises(ToolError) as exc:
+        await server.upload_attachment("100", str(f))
+    assert str(updir) not in str(exc.value)
+
+
+async def test_result_and_logs_carry_no_absolute_local_path(alm, updir, caplog):
+    caplog.set_level("DEBUG")
+    f = write(updir, "a.txt")
+    result = await server.upload_attachment("100", str(f))
+    assert str(updir) not in json.dumps(result)
+    assert str(updir) not in caplog.text
+    assert not re.search(r"(?i)authorization|j_password|not-a-real-password", caplog.text)
+
+
+# ======================================================================
+# 13. registration and contract
+# ======================================================================
+async def test_upload_attachment_is_registered_as_a_write_tool():
+    tools = {t.name: t for t in await server.mcp.list_tools()}
+    tool = tools["upload_attachment"]
+    assert tool.annotations is not None
+    assert tool.annotations.read_only_hint is False
+
+
+async def test_contract_snapshot_lists_upload_attachment_as_a_write_tool_with_its_parameters():
+    snap = json.loads((Path(__file__).parent / "contract" / "tools.snapshot.json").read_text(encoding="utf-8"))
+    entry = {t["name"]: t for t in snap["tools"]}["upload_attachment"]
+    assert entry["read_only"] is False
+    params = {p["name"]: p for p in entry["parameters"]}
+    assert list(params) == ["id", "path", "name"]
+    assert params["id"]["required"] is True
+    assert params["path"]["required"] is True
+    assert params["name"]["required"] is False
