@@ -1,6 +1,6 @@
 # SPEC — Paginação transparente e sessão em consultas longas
 
-**Status:** em gate (#98 em G3) · **Release:** v0.6.0 · **RFC-mãe:** RFC-001 §5 · **Onda:** W2
+**Status:** em gate (#98 em G4/GREEN) · **Release:** v0.6.0 · **RFC-mãe:** RFC-001 §5 · **Onda:** W2
 **Classe:** transversal. Origem: lacunas de uso real (SPEC-005 do DAIA): limite de 50 itens por consulta e sessão que expira no meio de um lote.
 
 ## Meta

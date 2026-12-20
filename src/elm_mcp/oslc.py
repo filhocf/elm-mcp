@@ -135,6 +135,26 @@ def _needs_reauth(resp: httpx.Response) -> bool:
     )
 
 
+def _expects_json(method: str, kwargs: dict) -> bool:
+    """True for a GET whose Accept header asks for JSON (application/json or application/rdf+json)."""
+    if method.upper() != "GET":
+        return False
+    headers = kwargs.get("headers") or {}
+    accept = next((str(v) for k, v in headers.items() if str(k).lower() == "accept"), "")
+    return "json" in accept.lower()
+
+
+def _invalid_json_body(resp: httpx.Response) -> bool:
+    """True for a 200 whose body is empty or not JSON (typically the login page of an expired session)."""
+    if resp.status_code != 200:
+        return False
+    try:
+        resp.json()
+    except ValueError:
+        return True
+    return False
+
+
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
@@ -187,7 +207,10 @@ async def _request(client: httpx.AsyncClient, method: str, url: str, **kwargs) -
     send = getattr(client, method.lower())
     generation = session_state(client).generation
     resp = await send(url, **kwargs)
-    if _needs_reauth(resp):
+    # A 200 with an empty or non-JSON body on a JSON read is an expired session too. Only reads: a
+    # write answered like this may already have been processed and must never be resent.
+    invalid_read = _expects_json(method, kwargs) and _invalid_json_body(resp)
+    if _needs_reauth(resp) or invalid_read:
         # A 403 without oslc:message is treated as an expired session/CSRF and the request is resent
         # once, writes included (decision: 403 refuses the write, covered by the F1 tests). Residual risk:
         # if that 403 was a real refusal the write is sent twice; it is bounded to one resend and the
@@ -198,9 +221,21 @@ async def _request(client: httpx.AsyncClient, method: str, url: str, **kwargs) -
 
 
 def check_response(resp: httpx.Response, operation: str, uri: str) -> None:
-    """Raise ValueError (-> ToolError at the tool boundary) with the gate diagnosis for a non-2xx response."""
+    """Raise ValueError (-> ToolError at the tool boundary) with the gate diagnosis for a non-2xx response.
+
+    Also raises the ``[sessao]`` gate for a JSON read still answered 200 empty/non-JSON after the re-login.
+    """
     if not resp.is_success:
         raise ValueError(diagnose_http_error(resp, operation, uri))
+    try:
+        request = resp.request
+    except RuntimeError:  # a response built by hand, not received through a client
+        return
+    if _expects_json(request.method, {"headers": request.headers}) and _invalid_json_body(resp):
+        raise ValueError(
+            f"[sessao] HTTP 200 on {operation} ({uri}): the answer was empty or not JSON and the session "
+            "was not re-established after logging in again. Retry the call; if it persists, check the ELM credentials."
+        )
 
 
 async def fetch(client: httpx.AsyncClient, method: str, url: str, operation: str, **kwargs) -> httpx.Response:
