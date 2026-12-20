@@ -207,3 +207,72 @@ async def test_only_the_date_part_of_the_entry_counts_late_evening_stays_on_its_
     assert next_day["total_hours"] == 0.0
     assert previous_day["total_hours"] == 0.0
     assert next_day["entries_outside_period"] == 1
+
+
+def _undated_alm(router) -> Alm:
+    alm = Alm(router)
+    alm.add_item(
+        "100",
+        entries=[
+            E("_A", hours_ms(1), "jdoe", _day("2026-11-05")),
+            E("_B", hours_ms(2), "jdoe", None),
+            E("_C", hours_ms(4), "asmith", "garbage"),
+        ],
+    )
+    return alm
+
+
+@pytest.mark.parametrize("group_by", ["person", "item"])
+async def test_with_a_period_entries_without_a_readable_date_are_counted_apart_and_not_summed(w2_router, group_by):
+    _undated_alm(w2_router)
+    result = await server.get_hours(item_ids=["100"], since="2026-11-01", group_by=group_by)
+    assert result["total_hours"] == 1.0
+    assert result["entries_read"] == 3
+    assert result["entries_without_date"] == 2
+    assert result["entries_outside_period"] == 0
+
+
+async def test_with_a_period_one_undated_entry_counts_one(w2_router):
+    alm = Alm(w2_router)
+    alm.add_item("100", entries=[E("_A", hours_ms(1), "jdoe", _day("2026-11-05")), E("_B", hours_ms(2), "jdoe", None)])
+    result = await server.get_hours(item_ids=["100"], until="2026-11-30")
+    assert result["entries_without_date"] == 1
+    assert result["entries_outside_period"] == 0
+    assert result["total_hours"] == 1.0
+
+
+async def test_without_a_period_undated_entries_are_summed_and_the_key_does_not_exist(w2_router):
+    _undated_alm(w2_router)
+    result = await server.get_hours(item_ids=["100"])
+    assert result["total_hours"] == 7.0
+    assert "entries_without_date" not in result
+    assert result["entries_outside_period"] == 0
+
+
+async def test_since_equal_to_until_is_a_single_valid_day(w2_router):
+    _alm(w2_router)
+    result = await server.get_hours(item_ids=["100"], since="2026-11-05", until="2026-11-05")
+    assert result["total_hours"] == 2.0
+    assert result["entries_outside_period"] == 3
+
+
+@pytest.mark.parametrize("bad", [" 2026-11-01", "2026-11-01\n", True, "٢٠٢٦-١١-٠١"])
+@pytest.mark.parametrize("field", ["since", "until"])
+async def test_malformed_limit_edge_cases_are_a_tool_error_before_any_request(w2_router, field, bad):
+    _alm(w2_router)
+    with pytest.raises(ToolError):
+        await server.get_hours(item_ids=["100"], **{field: bad})
+    assert len(w2_router.calls) == 0
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    ["2026-11-01 12:00", "2026-11-01T23:59:59Z", "2026-11-01T23:30:00+03:00", "2026-11-01T00:30:00-03:00"],
+)
+async def test_entry_date_is_the_literal_date_part_whatever_the_separator_or_zone(w2_router, stamp):
+    alm = Alm(w2_router)
+    alm.add_item("100", entries=[E("_A", hours_ms(3), "jdoe", stamp)])
+    result = await server.get_hours(item_ids=["100"], since="2026-11-01", until="2026-11-01")
+    assert result["total_hours"] == 3.0
+    assert result["entries_without_date"] == 0
+    assert result["entries_outside_period"] == 0
