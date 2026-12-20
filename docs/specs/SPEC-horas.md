@@ -31,6 +31,9 @@
 - SE `since` ou `until` não for uma data `AAAA-MM-DD` válida, ou `since` for posterior a `until`, ENTÃO o sistema DEVE levantar `ToolError` antes de qualquer leitura.
 - ENQUANTO houver período, um work item com `timeSpent` e nenhuma entrada NÃO DEVE ter o `timeSpent` somado (o total do item não tem data), e DEVE continuar marcado `without_entries`.
 - ONDE `since` e `until` não forem informados, o sistema DEVE manter exatamente o comportamento atual e DEVE devolver `period` com os dois valores `null`.
+- O sistema DEVE devolver `entries_outside_period` sempre (zero sem período) e DEVE manter `estimate_hours` igual com ou sem período.
+- A data de uma entrada é a parte `AAAA-MM-DD` literal do campo de data, sem conversão de fuso.
+- ENQUANTO houver período, uma entrada sem data legível NÃO DEVE entrar nos totais e DEVE ser contada em `entries_without_date`; sem período essa contagem não existe e a entrada soma como hoje.
 - O filtro NÃO DEVE aumentar o número de leituras: as entradas continuam lidas uma a uma, dentro de `max_entries`.
 
 ## Gates
