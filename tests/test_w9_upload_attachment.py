@@ -465,12 +465,17 @@ async def test_control_characters_are_removed_from_the_name(alm, updir):
     assert await _sent_name(alm, updir, "orig.txt", name="a\x00b\r\nc\x1f\x7f.txt") == "abc.txt"
 
 
-@pytest.mark.parametrize("bad", ["   ", "dir/", "\x00\x01\x02", "..\\"])
+@pytest.mark.parametrize("bad", ["dir/", "\x00\x01\x02", "..\\"])
 async def test_name_that_ends_up_empty_is_refused_without_network(alm, updir, bad):
     f = write(updir, "orig.txt")
     with pytest.raises(ToolError):
         await server.upload_attachment("100", str(f), bad)
     assert alm.network_calls() == []
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t"], ids=["empty", "spaces", "tab"])
+async def test_blank_name_counts_as_not_given_and_uses_the_file_base_name(alm, updir, blank):
+    assert await _sent_name(alm, updir, "orig.txt", name=blank) == "orig.txt"
 
 
 async def test_accent_and_space_in_the_name_are_preserved(alm, updir):
