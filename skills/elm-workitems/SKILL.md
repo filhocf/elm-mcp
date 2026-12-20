@@ -113,8 +113,10 @@ hardcoded — discover them first with the **`elm-discovery`** skill.
 
 - `list_time(id)` -> entries of the item's time sheet (`person`, `date`, `hours`, `time_code`) and
   `total_hours`. `get_hours(item_ids=None, plan=None, project=None, group_by="person"|"item",
-  max_entries=500)` sums hours for items and their direct children; above `max_entries` it returns a
-  partial result (`partial`, `unread_entries`) instead of failing.
+  max_entries=500, since=None, until=None)` sums hours for items and their direct children; above
+  `max_entries` it returns a partial result (`partial`, `unread_entries`) instead of failing. `since` and
+  `until` (inclusive `YYYY-MM-DD`) keep only the entries of that period (`entries_outside_period` counts the
+  ones left out; an item with `timeSpent` and no entries is not summed while a period is set).
 - `list_attachments(id)` -> metadata only. `download_attachment(id, attachment, dest, overwrite=False)`
   saves one attachment to a **local** file (it never writes to the ALM) and is therefore **not** read
   only: ask before running it. With `ELM_DOWNLOAD_DIR` set, `dest` must be inside it.
