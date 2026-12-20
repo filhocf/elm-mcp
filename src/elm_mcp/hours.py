@@ -7,7 +7,9 @@ never accumulates.
 """
 
 import asyncio
+import datetime
 import logging
+import re
 
 import httpx
 
@@ -20,6 +22,30 @@ MAX_CONCURRENT_ENTRIES = 8
 GROUP_BY = ("person", "item")
 UNKNOWN_PERSON = "(unknown)"
 MAX_ENTRIES_CEILING = 5000
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_day(value) -> str | None:
+    """The literal YYYY-MM-DD of a valid calendar date (or of the date part of a timestamp), else None."""
+    if not isinstance(value, str):
+        return None
+    day = value[:10]
+    if not _DAY.fullmatch(day) or (len(value) > 10 and value[10] not in "T "):
+        return None
+    try:
+        datetime.date.fromisoformat(day)
+    except ValueError:
+        return None
+    return day
+
+
+def validate_period(since, until) -> None:
+    """Raise ValueError unless since/until are each None or a YYYY-MM-DD date and since <= until."""
+    for name, value in (("since", since), ("until", until)):
+        if value is not None and (not isinstance(value, str) or not _DAY.fullmatch(value) or parse_day(value) is None):
+            raise ValueError(f"Invalid {name} '{value}'. Use YYYY-MM-DD (inclusive)")
+    if since is not None and until is not None and since > until:
+        raise ValueError(f"since ({since}) must not be after until ({until})")
 
 
 def ms_to_hours(value) -> float:
@@ -115,8 +141,14 @@ async def _read_item_sheet(client: httpx.AsyncClient, wid: str, gate: asyncio.Se
     return info
 
 
-async def collect_hours(item_ids: list[str], group_by: str, max_entries: int) -> dict:
-    """Hours of the given work items (already expanded and deduplicated by the caller)."""
+async def collect_hours(
+    item_ids: list[str], group_by: str, max_entries: int, since: str | None = None, until: str | None = None
+) -> dict:
+    """Hours of the given work items (already expanded and deduplicated by the caller).
+
+    With `since`/`until` (inclusive YYYY-MM-DD, already validated) only entries dated inside the period are summed.
+    """
+    has_period = since is not None or until is not None
     client = await oslc.get_client()
     gate = asyncio.Semaphore(MAX_CONCURRENT_ENTRIES)
     infos = await asyncio.gather(*(_read_item_sheet(client, wid, gate) for wid in item_ids))
@@ -133,17 +165,27 @@ async def collect_hours(item_ids: list[str], group_by: str, max_entries: int) ->
 
     item_ms: dict[str, int | float] = {i["id"]: 0 for i in infos}
     person_ms: dict[str, int | float] = {}
-    read = 0
+    read = outside = undated = 0
     for (wid, uri), result in zip(to_read, results, strict=True):
         if isinstance(result, BaseException):
             errors.append(_error(uri, result, wid))
             continue
         read += 1
+        if has_period:
+            day = parse_day(result["date"])
+            if day is None:
+                undated += 1
+                continue
+            if (since is not None and day < since) or (until is not None and day > until):
+                outside += 1
+                continue
         item_ms[wid] += result["ms"]
         person = result["person"] or UNKNOWN_PERSON
         person_ms[person] = person_ms.get(person, 0) + result["ms"]
 
     without = [i["id"] for i in infos if not i["error"] and not i["uris"] and i["time_spent"] > 0]
+    # with a period the item total has no date, so it never stands in for missing entries
+    use_total = set() if has_period else set(without)
     if group_by == "person":
         groups = [
             {"person": p, "hours": ms_to_hours(v)} for p, v in sorted(person_ms.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -153,13 +195,13 @@ async def collect_hours(item_ids: list[str], group_by: str, max_entries: int) ->
         groups = []
         total_ms = 0
         for i in infos:
-            ms = i["time_spent"] if i["id"] in without else item_ms[i["id"]]
+            ms = i["time_spent"] if i["id"] in use_total else item_ms[i["id"]]
             total_ms += ms
             row = {"id": i["id"], "hours": ms_to_hours(ms), "estimate_hours": ms_to_hours(i["estimate"])}
             if i["id"] in without:
                 row["without_entries"] = True
             groups.append(row)
-    return {
+    result = {
         "group_by": group_by,
         "groups": groups,
         "total_hours": ms_to_hours(total_ms),
@@ -170,4 +212,9 @@ async def collect_hours(item_ids: list[str], group_by: str, max_entries: int) ->
         "unread_entries": unread,
         "items_without_entries": without,
         "errors": errors,
+        "period": {"since": since, "until": until},
+        "entries_outside_period": outside,
     }
+    if has_period:
+        result["entries_without_date"] = undated
+    return result

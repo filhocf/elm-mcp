@@ -1,6 +1,6 @@
 # SPEC — Horas: leitura da folha e agregação por pessoa e por item
 
-**Status:** DONE (G0 leitura viva 23/nov; G3/G4 em W5; aceitação viva pendente) · **Release:** v0.6.0 · **RFC-mãe:** RFC-001 §5 · **Onda:** W5 · **Depende de:** `SPEC-paginacao-sessao`, `SPEC-ccm-correcoes`
+**Status:** DONE (G0 leitura viva 23/nov; G3/G4 em W5; aceitação viva pendente; filtro por período `since`/`until` no `get_hours` implementado (G4, SPEC-005 R-02.5)) · **Release:** v0.6.0 · **RFC-mãe:** RFC-001 §5 · **Onda:** W5 · **Depende de:** `SPEC-paginacao-sessao`, `SPEC-ccm-correcoes`
 **Origem:** caso de uso real do backlog: IB com 99 tarefas filhas, `timeSpent` nulo em 53, ~130 entradas de folha lidas uma a uma com 130 chamadas de `get_requirement`.
 
 ## Evidência G0 (leitura viva, 23/nov/2026)
@@ -24,6 +24,17 @@
 - QUANDO um work item tiver `timeSpent` mas nenhuma entrada, o sistema DEVE somar o `timeSpent` do item em `group_by="item"` e DEVE sinalizar `without_entries`.
 - O sistema NÃO DEVE retornar identificadores de usuário além da URI/nome já presente nas entradas.
 - O sistema DEVE respeitar `readOnlyHint` (leitura) e NÃO DEVE depender de `ELM_ENABLE_INTERNAL_API`.
+
+## Filtro por período (SPEC-005 do DAIA, R-02 critério 5)
+- QUANDO `get_hours` receber `since` e/ou `until` (datas `AAAA-MM-DD`, ambas inclusivas), o sistema DEVE somar apenas as entradas da folha cuja data (parte de data de `date` da entrada) estiver dentro do intervalo; sem `since` não há limite inferior, sem `until` não há limite superior.
+- O sistema DEVE continuar contando em `entries_read` toda entrada lida e DEVE informar `entries_outside_period` (as lidas fora do intervalo, que não entram nos totais) e `period` (`{"since", "until"}` com `null` onde omitido).
+- SE `since` ou `until` não for uma data `AAAA-MM-DD` válida, ou `since` for posterior a `until`, ENTÃO o sistema DEVE levantar `ToolError` antes de qualquer leitura.
+- ENQUANTO houver período, um work item com `timeSpent` e nenhuma entrada NÃO DEVE ter o `timeSpent` somado (o total do item não tem data), e DEVE continuar marcado `without_entries`.
+- ONDE `since` e `until` não forem informados, o sistema DEVE manter exatamente o comportamento atual e DEVE devolver `period` com os dois valores `null`.
+- O sistema DEVE devolver `entries_outside_period` sempre (zero sem período) e DEVE manter `estimate_hours` igual com ou sem período.
+- A data de uma entrada é a parte `AAAA-MM-DD` literal do campo de data, sem conversão de fuso.
+- ENQUANTO houver período, uma entrada sem data legível NÃO DEVE entrar nos totais e DEVE ser contada em `entries_without_date`; sem período essa contagem não existe e a entrada soma como hoje.
+- O filtro NÃO DEVE aumentar o número de leituras: as entradas continuam lidas uma a uma, dentro de `max_entries`.
 
 ## Gates
 G3 (respx: 2 entradas de pessoas diferentes; `timeSpent` nulo; limite de entradas; falha de uma entrada; concorrência no máximo 8; item sem entradas; conversão ms→h) → G4 → G5 → aceitação viva (somente leitura: um IB real, conferir `sum(entries) == timeSpent` por tarefa).
