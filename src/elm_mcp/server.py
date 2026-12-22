@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, oslc, profile, qm, qm_write
+from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -583,6 +583,40 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
     that name. Returns {"id", "name", "uri", "size", "type", "linked": true}.
     """
     return await attachments.upload_attachment(id, path, name)
+
+
+@tool
+async def log_time(
+    id: str,
+    date: str,
+    hours: float,
+    time_code: str | None = None,
+    comment: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Log hours on a Task's time sheet (Time Tracking) for the signed-in user (writes to the ALM).
+
+    Args:
+        id: numeric work item ID; the item must be of type `task` and owned by the signed-in user (the server
+            only lets the owner add entries; there is no way to log for someone else)
+        date: the day worked, YYYY-MM-DD
+        hours: duration in hours, greater than 0 and at most 24 (e.g. 1.5)
+        time_code: label or id of a time code the server offers for the project area (case-insensitive); the
+            server's own list is used, nothing is hardcoded. If omitted, the only code the server offers is
+            used; with several codes the call is refused and lists them
+        comment: optional text stored as the comment of the entry's link
+        dry_run: True (default) checks everything and returns what WOULD be written, without writing. Pass
+            False to write.
+
+    Checks before any write: the type, the owner, the time code, and that the sheet has no identical entry
+    (same user, day, duration and code). One save request is sent, never resent; the sheet is then read again
+    to confirm. It uses an internal EWM service (no IBM support, may change between versions). Process rules of
+    your organization (state, estimate, default code) are NOT checked here.
+    Returns {"dry_run": true, "would_write": {...}} or {"dry_run": false, "logged": true, "verified",
+    "entry_uri", "id", "date", "hours", "time_code", "user", "comment", "item_total_hours"}; `verified` is false
+    if the new entry was not found when the sheet was read back (check list_time).
+    """
+    return await hours_write.log_time(id, date, hours, time_code, comment, dry_run)
 
 
 @tool

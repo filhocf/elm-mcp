@@ -56,8 +56,8 @@ async def test_snapshot_marks_download_attachment_as_a_write_tool():
     assert by_name["download_attachment"]["read_only"] is False
     assert sum(t["read_only"] for t in snap["tools"]) == 22  # 21 + list_teams
     assert (
-        sum(not t["read_only"] for t in snap["tools"]) == 20
-    )  # 14 + the 5 QM write tools of W6 + upload_attachment (#97)
+        sum(not t["read_only"] for t in snap["tools"]) == 21
+    )  # 14 + the 5 QM write tools of W6 + upload_attachment (#97) + log_time (SPEC-log-time)
 
 
 async def test_download_dir_allows_a_destination_inside_the_root(w2_router, tmp_path, monkeypatch):

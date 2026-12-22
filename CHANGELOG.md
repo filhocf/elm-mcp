@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- `log_time(id, date, hours, time_code=None, comment=None, dry_run=True)` logs hours on a Task's time sheet for the signed-in user. It shows what it would write unless `dry_run=False`, validates `time_code` against the codes the server offers, and refuses non-`task` items, items owned by someone else, and an identical existing entry. It uses an internal EWM service.
+
 ## [0.7.0] - 2026-12-20
 
 42 tools (22 read-only, 20 that write). One new tool, one new filter, and the Windows and session fixes below.
