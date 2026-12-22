@@ -747,6 +747,51 @@
       ]
     },
     {
+      "name": "log_time",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "date",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "hours",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "time_code",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "comment",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        },
+        {
+          "name": "allow_duplicate",
+          "type": "boolean",
+          "required": false,
+          "default": false
+        }
+      ]
+    },
+    {
       "name": "run_report",
       "read_only": true,
       "parameters": [

@@ -17,7 +17,7 @@ iterations, set custom fields, and move them through their workflow. Covers:
 `add_child_workitem`, `transition_workitem`, `list_iterations`, `get_plan_items`,
 `inspect_workitem`, and the collaboration tools `add_comment`, `list_comments`,
 `link_workitems`, `unlink_workitems`, `set_field`, `list_workflow`, `list_teams`, and the read-only hours and
-attachment tools `list_time`, `get_hours`, `list_attachments`, `download_attachment`.
+attachment tools `list_time`, `get_hours`, `list_attachments`, `download_attachment`, and the hours writer `log_time`.
 Links from a work item to requirements and test artifacts are in the **`elm-traceability`** skill.
 
 Category, iteration and custom `rtc_ext:*` attributes vary per project area and are **not**
@@ -109,7 +109,7 @@ hardcoded — discover them first with the **`elm-discovery`** skill.
 - `list_workflow(project, type, refresh=False)`: states (`id`, `title`, `group`) and action ids for
   `transition_workitem`.
 
-### Hours and attachments (read only)
+### Hours and attachments
 
 - `list_time(id)` -> entries of the item's time sheet (`person`, `date`, `hours`, `time_code`) and
   `total_hours`. `get_hours(item_ids=None, plan=None, project=None, group_by="person"|"item",
@@ -123,10 +123,19 @@ hardcoded — discover them first with the **`elm-discovery`** skill.
 - `upload_attachment(id, path, name=None)` attaches a **local** file to the item (writes to the ALM). It
   is refused unless `ELM_UPLOAD_DIR` is set and `path` is inside it; ask before running it. If the link
   step fails the file stays as an unlinked attachment (the error gives its URI): do not retry blindly.
-- **Logging hours is not available** (it needs an internal, unsupported
-  service). Do not try to emulate them by writing `rtc_cm:timeSpent` through
-  `update_workitem(custom_fields=...)`: per `docs/specs/SPEC-ccm-interno.md` the time sheet is written
-  only by an internal service, and `timeSpent` is just the total.
+- `log_time(id, date, hours, time_code=None, comment=None, dry_run=True)` logs hours on a **Task**
+  (`type` `task`) for the signed-in user (writes to the ALM). It is a dry run by default: call it first, read
+  `would_write`, then repeat with `dry_run=False`; ask the user before the real call. `date` is `YYYY-MM-DD`
+  and `hours` a number above 0 and at most 24. Use `list_time`/`get_hours` to read hours back. It refuses,
+  writing nothing: an item that is not a `task`; an item whose owner is not the signed-in user (the server
+  only lets the owner log time; set the owner first with `update_workitem(owner=...)` if the user agrees);
+  a `time_code` the server does not offer for the project area (the error lists the valid ones; with
+  several codes you must pass one, nothing is assumed); an identical entry that already exists (same
+  user, day, duration and code), so a retry after an error does not duplicate. The save is sent once and
+  never resent; if the answer says `verified: false` or the session expired, check `list_time` before
+  calling again. It does not check your organization's rules (state, estimate, default code): apply
+  those before calling. It uses an internal EWM service that may change between versions. Do not emulate
+  hours by writing `rtc_cm:timeSpent` with `update_workitem`: `timeSpent` is only the total.
 
 ### Update & transition
 

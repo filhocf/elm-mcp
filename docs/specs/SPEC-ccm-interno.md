@@ -1,6 +1,6 @@
 # SPEC — Folha de horas e anexo: leitura por OSLC; escrita por API interna ADIADA
 
-**Status:** PARCIAL: leitura de anexos DONE (G4 em W5; aceitação viva pendente); escrita ADIADA (G0 feito em leitura viva 23/nov) · **Release:** v0.6.0 (leitura) · **Guarda-chuva:** `SPEC-ewm-delta` F5 · **Depende de:** `SPEC-ccm-correcoes`
+**Status:** PARCIAL: leitura de anexos DONE (G4 em W5; aceitação viva pendente); escrita de horas FEITA em `SPEC-log-time` (v0.8.0); `remove_time` e escrita de anexo por esta via seguem ADIADOS · **Release:** v0.6.0 (leitura) · **Guarda-chuva:** `SPEC-ewm-delta` F5 · **Depende de:** `SPEC-ccm-correcoes`
 
 ## Contexto (verificado no servidor de referência)
 - Folha de horas: leitura por OSLC 2.0 (`rtc_cm:timeSheet` → `rtc_cm:entry`; ver `SPEC-horas`). Escrita por OSLC responde 405. Só funciona pelo
@@ -21,7 +21,8 @@
 
 ## Estado da implementação (W5)
 - FEITO: `list_attachments` e `download_attachment` (leitura por OSLC, sem flag), junto com `list_time`/`get_hours` (`SPEC-horas`). Não existe `ELM_ENABLE_INTERNAL_API` nem código de serviço interno; um teste de varredura exige a ausência.
-- ADIADO: `log_time`, `remove_time`, `add_attachment` (escrita por serviço interno). Condição para destravar: permissão de escrita em item descartável + captura do payload no navegador/proxy + OK do mantenedor sobre o reuso (ver a decisão do Gate -1 abaixo).
+- ATUALIZAÇÃO: `log_time` foi destravado e implementado (ver `SPEC-log-time`: item descartável, payload capturado ao vivo e reuso autorizado pelo autor da base de terceiros). `upload_attachment` já existe (`SPEC-attachment-upload`).
+- ADIADO: `remove_time` (escrita por serviço interno); histórico original: `log_time`, `remove_time`, `add_attachment`. Condição para destravar: permissão de escrita em item descartável + captura do payload no navegador/proxy + OK do mantenedor sobre o reuso (ver a decisão do Gate -1 abaixo).
 
 ## Tools (v0.6.0)
 `list_time(id)` (ver `SPEC-horas`), `get_hours` (ver `SPEC-horas`), `list_attachments(id)` e `download_attachment(id, attachment, dest)` (OSLC, sem flag).

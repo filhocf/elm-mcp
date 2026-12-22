@@ -15,13 +15,14 @@ src/elm_mcp/
 ├── auth.py           # Jazz form-based auth, singleton httpx.AsyncClient with cookies
 ├── oslc.py           # OSLC service discovery + query (handles 3 different ELM API patterns)
 ├── hours.py          # Time sheet reading: list_time, get_hours (ms -> h, 8 concurrent reads)
+├── hours_write.py    # Time sheet writing: log_time (dry_run by default; internal workItem2 save, one request, read back)
 ├── xmlscan.py        # Linear-time scanners for server XML (tags, attributes, blocks, strip tags); replaces the quadratic regexes (#88)
 ├── attachments.py    # Attachment metadata and local download (Accept */*, size cap, base name only)
 ├── qm.py             # ETM (QM) reading: capability by resourceType, RDF/XML pages, coverage, results
 ├── markdown_xhtml.py # Markdown subset to XHTML for the RM primaryText (own converter, all text escaped, http/https/mailto only)
 ├── reports.py        # Report Builder (JRS, /rs) reading: list/describe definitions, run one report via its dataservice (web OAuth on 401, hard deadline)
 ├── qm_write.py       # ETM (QM) writing: create by title, update/link by byte edits of the re-read RDF/XML, delete
-└── server.py         # MCP server with 45 tools (25 read-only, 20 write)
+└── server.py         # MCP server with 46 tools (25 read-only, 21 write)
 
 tests/
 ├── test_auth.py      # Auth flow mocking

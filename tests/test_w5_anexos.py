@@ -338,17 +338,19 @@ def test_download_attachment_documents_that_it_writes_a_local_file():
 
 
 def test_sweep_no_internal_api_flag_nor_deferred_write_tools_in_the_source():
-    forbidden = ["ELM_ENABLE_INTERNAL_API", "workItem2", "updateLinks"]
+    # The workItem2 save is allowed only in hours_write.py (SPEC-log-time); no flag exists for it anywhere.
     for path in SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
-        for needle in forbidden:
-            assert needle not in text, f"{needle} found in {path.name}"
-    for name in ("log_time", "remove_time", "add_attachment"):
-        assert not hasattr(server, name), f"deferred write tool {name} must not exist in v0.6.0"
+        assert "ELM_ENABLE_INTERNAL_API" not in text, f"ELM_ENABLE_INTERNAL_API found in {path.name}"
+        if path.name != "hours_write.py":
+            for needle in ("workItem2", "updateLinks"):
+                assert needle not in text, f"{needle} found in {path.name}"
+    for name in ("remove_time", "add_attachment"):
+        assert not hasattr(server, name), f"deferred write tool {name} must not exist"
 
 
 async def test_the_attachment_and_hours_tools_need_no_flag_to_be_registered(monkeypatch):
     monkeypatch.delenv("ELM_ENABLE_INTERNAL_API", raising=False)
     names = {t.name for t in await server.mcp.list_tools()}
     assert {"list_time", "get_hours", "list_attachments", "download_attachment"} <= names
-    assert not {"log_time", "remove_time", "add_attachment"} & names
+    assert not {"remove_time", "add_attachment"} & names
