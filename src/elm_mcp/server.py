@@ -2,6 +2,7 @@
 
 import functools
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 from urllib.parse import quote
@@ -23,6 +24,11 @@ VALID_DOMAINS = ("rm", "ccm", "qm")
 _STALE_SHAPE_STATUSES = (400, 409)
 
 _T = TypeVar("_T")
+
+
+def read_only_mode() -> bool:
+    """True when ELM_READ_ONLY is 1/true/yes (case-insensitive): write tools are then not registered."""
+    return os.environ.get("ELM_READ_ONLY", "").strip().lower() in {"1", "true", "yes"}
 
 
 def _register(
@@ -51,6 +57,8 @@ def _register(
         except (ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from exc
 
+    if not read_only and read_only_mode():
+        return wrapper  # ELM_READ_ONLY: the tool is never exposed to the client
     annotations = ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive)
     return mcp.tool(annotations=annotations)(wrapper)
 

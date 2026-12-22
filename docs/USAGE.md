@@ -27,6 +27,17 @@ list_workitems(
 )
 ```
 
+## Read-only mode
+
+Set `ELM_READ_ONLY=1` (`true` and `yes` also work, case-insensitive) in the environment of the MCP server to
+expose only the read tools. The write tools are not registered, so the client never sees them and the agent
+cannot change the ALM. `download_attachment` is hidden too, because it writes a local file. Unset, empty or any
+other value keeps every tool (the default). The mode is read at startup: restart the server after changing it.
+
+```json
+{"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_READ_ONLY": "1"}}}}
+```
+
 ## Discovery (before you write)
 
 Writing a requirement or work item needs shape and field values that differ per project area.
