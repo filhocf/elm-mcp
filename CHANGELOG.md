@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+- Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.
+
 ## [0.8.0] - 2026-12-22
 
 46 tools (25 read-only, 21 not read-only). Reports from the Jazz Reporting Service, time logging and a read-only mode.
