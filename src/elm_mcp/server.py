@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write
+from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -1141,6 +1141,49 @@ async def list_teams(project: str, include_archived: bool = False, refresh: bool
     is NOT validated live yet (pending live acceptance).
     """
     return await oslc.list_teams(project, include_archived, refresh)
+
+
+@read_tool
+async def list_reports(query: str | None = None, limit: int = 50) -> dict:
+    """List Report Builder (Jazz Reporting Service) report definitions, newest first.
+
+    Args:
+        query: Optional text to find in the report title (case-insensitive)
+        limit: Maximum reports returned (default 50)
+
+    Returns {"items": [{"id", "title", "creator", "visibility", "modified"}], "total", "scanned", "truncated"}.
+    The service lists only URLs, so each title costs one read: without query only the first ``limit`` definitions
+    are read; with query, up to 400 are inspected. ``truncated`` true means definitions were left unread.
+    """
+    return await reports.list_reports(query, limit)
+
+
+@read_tool
+async def get_report(id: str) -> dict:
+    """Describe a Report Builder report definition (does not run it).
+
+    Args:
+        id: Numeric id of the report definition (from list_reports)
+
+    Returns {"id", "title", "description", "creator", "visibility", "modified", "visualization", "query_id",
+    "columns": [{"name", "title", "type", "aggregate"?}], "parameters": [{"variable", "title"}]}.
+    """
+    return await reports.get_report(id)
+
+
+@read_tool
+async def run_report(id: str, limit: int = 100, timeout: float = 300) -> dict:
+    """Run a Report Builder report and return its rows. Running is expensive on the server: use a small limit first.
+
+    Args:
+        id: Numeric id of the report definition (from list_reports)
+        limit: Maximum rows (1 to 1000, default 100)
+        timeout: Seconds to wait for the server (default 300)
+
+    Returns {"columns": [names], "rows": [{column: text}], "truncated"}. The report runs with its saved defaults;
+    a private report of another user is refused by the server.
+    """
+    return await reports.run_report(id, limit, timeout)
 
 
 def main():

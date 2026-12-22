@@ -3,7 +3,7 @@
 ## Estado Atual (nov/2026)
 
 - **Versão**: 0.7.0 (em `main`, 20/dez/2026: `upload_attachment`, `get_hours` por período, reautenticação de 200 vazio, CI Windows); a última publicada no PyPI é a 0.5.0. As tags `v0.6.0` e `v0.7.0` estão pendentes de autorização do Claudio (empurrar a tag publica no PyPI, sem aprovação intermediária); a 0.6.0 está congelada na seção do CHANGELOG
-- **Tools**: 43 (22 de leitura, 21 que não são somente leitura); lista completa e assinaturas em `docs/TOOLS.md`
+- **Tools**: 46 (25 de leitura, 21 que não são somente leitura); lista completa e assinaturas em `docs/TOOLS.md`
 - **Repo**: https://github.com/filhocf/elm-mcp
 - **Status**: ✅ Testado end-to-end contra ELM real
 

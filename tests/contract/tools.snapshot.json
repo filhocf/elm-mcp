@@ -353,6 +353,17 @@
       ]
     },
     {
+      "name": "get_report",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
       "name": "get_requirement",
       "read_only": true,
       "parameters": [
@@ -587,6 +598,24 @@
       ]
     },
     {
+      "name": "list_reports",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "query",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 50
+        }
+      ]
+    },
+    {
       "name": "list_teams",
       "read_only": true,
       "parameters": [
@@ -753,6 +782,35 @@
           "type": "boolean",
           "required": false,
           "default": true
+        },
+        {
+          "name": "allow_duplicate",
+          "type": "boolean",
+          "required": false,
+          "default": false
+        }
+      ]
+    },
+    {
+      "name": "run_report",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 100
+        },
+        {
+          "name": "timeout",
+          "type": "number",
+          "required": false,
+          "default": 300
         }
       ]
     },

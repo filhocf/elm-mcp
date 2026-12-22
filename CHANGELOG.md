@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Added
+- Report Builder tools (read only): `list_reports(query=None, limit=50)`, `get_report(id)` and `run_report(id, limit=100, timeout=300)` for the Jazz Reporting Service (`/rs`), with the Jazz web OAuth handled on a 401. 45 tools (25 read-only, 20 write).
+- Skill `elm-reports` (`skills/elm-reports/SKILL.md`): when to run a saved report instead of querying items, the list -> describe -> run flow and the cost of running.
 - `log_time(id, date, hours, time_code=None, comment=None, dry_run=True)` logs hours on a Task's time sheet for the signed-in user. It shows what it would write unless `dry_run=False`, validates `time_code` against the codes the server offers, and refuses non-`task` items, items owned by someone else, and an identical existing entry. It uses an internal EWM service.
 
 ## [0.7.0] - 2026-12-20
