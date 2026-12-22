@@ -303,8 +303,9 @@ async def test_the_duplicate_check_also_applies_to_the_dry_run(w2_router):
 async def test_allow_duplicate_logs_an_identical_entry_on_purpose(w2_router):
     existing = E("_OLD1", hours_ms(1), "jdoe", "2026-03-02T12:00:00.000Z", "Direct hours")
     alm = LogTimeAlm(w2_router, entries=[existing], spent=hours_ms(1))
-    result = await server.log_time("101", "2026-03-02", 1, time_code="Direct hours", dry_run=False,
-                                   allow_duplicate=True)
+    result = await server.log_time(
+        "101", "2026-03-02", 1, time_code="Direct hours", dry_run=False, allow_duplicate=True
+    )
     assert result["logged"] is True
     assert len(alm.posts) == 1
 
