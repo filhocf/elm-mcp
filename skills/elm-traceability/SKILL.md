@@ -1,6 +1,6 @@
 ---
 name: elm-traceability
-description: Build and inspect traceability links in IBM ELM through elm-mcp: link work items to each other, link a work item to requirements, test cases and other artifacts, and link test cases to requirements and work items; check test coverage. Use when you need requirement-to-work-item-to-test traceability, or must add or remove a link between ELM artifacts.
+description: "Build and inspect traceability links in IBM ELM through elm-mcp: link work items to each other, link a work item to requirements, test cases and other artifacts, and link test cases to requirements and work items; check test coverage. Use when you need requirement-to-work-item-to-test traceability, or must add or remove a link between ELM artifacts."
 metadata:
   version: "0.2.0"
   keywords: "traceability, link, unlink, implements requirement, tracks requirement, validates requirement, tested by test case, tests change request, coverage, rm, ccm, qm, elm"

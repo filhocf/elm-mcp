@@ -1,6 +1,6 @@
 ---
 name: elm-qm
-description: Read and write IBM ELM ETM (Engineering Test Management, QM) test resources through elm-mcp: list and read the 14 resource types, see which requirements a test case validates, read test results, and create, update, delete and link test cases, test plans, test suites and test scripts. Use when working with test cases, test coverage or test results in an ETM project area.
+description: "Read and write IBM ELM ETM (Engineering Test Management, QM) test resources through elm-mcp: list and read the 14 resource types, see which requirements a test case validates, read test results, and create, update, delete and link test cases, test plans, test suites and test scripts. Use when working with test cases, test coverage or test results in an ETM project area."
 metadata:
   version: "0.2.0"
   keywords: "qm, etm, test, testcase, test case, testplan, testsuite, testscript, test result, coverage, verdict, validates requirement, tests change request, elm"
