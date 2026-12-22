@@ -104,6 +104,7 @@ the `Authorization` header never appear in the message.
   that vary per project area. Use `list_types` → `list_fields` (and `list_folders` for RM, or
   `inspect_workitem` to copy a real item's values) first. Nothing about a specific organization is
   baked into the package (see `docs/ARCHITECTURE.md`, core vs adaptation).
+- `ELM_READ_ONLY` (`1`/`true`/`yes`) removes every tool that is not read only (including `download_attachment`) from the server's tool list; the table above describes the default.
 - `ELM_UPLOAD_DIR` (unset: `upload_attachment` is refused) is the only folder files may be uploaded from; `ELM_MAX_UPLOAD_MB` (default 10) caps one upload.
 - `ELM_MAX_DOWNLOAD_MB` (default 50) caps `download_attachment`. `ELM_DOWNLOAD_DIR` (optional) confines its `dest` to one root. `ELM_DOWNLOAD_TIMEOUT` (seconds, default 300) is its global deadline.
 - In `list_time` and `get_hours`, `person` is the URI of the user (`dcterms:creator`).
