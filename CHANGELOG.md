@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- Report Builder tools (read only): `list_reports(query=None, limit=50)`, `get_report(id)` and `run_report(id, limit=100, timeout=300)` for the Jazz Reporting Service (`/rs`), with the Jazz web OAuth handled on a 401. 45 tools (25 read-only, 20 write).
+
 ## [0.7.0] - 2026-12-20
 
 42 tools (22 read-only, 20 that write). One new tool, one new filter, and the Windows and session fixes below.
