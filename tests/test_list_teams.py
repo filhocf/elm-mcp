@@ -480,17 +480,17 @@ async def test_list_teams_signature_is_project_include_archived_refresh():
         assert schema["properties"][name]["default"] is False
 
 
-async def test_the_server_registers_forty_two_tools():
+async def test_the_server_registers_forty_five_tools():
     """40 before this tool (AGENTS.md says 40; the SPEC's '36' and TOOLS.md's 'thirty-five' are stale)."""
     names = [t.name for t in await server.mcp.list_tools()]
     assert "list_teams" in names
-    assert len(names) == 42
+    assert len(names) == 45
 
 
 def test_the_contract_snapshot_lists_list_teams():
     snapshot = json.loads((Path(__file__).parent / "contract" / "tools.snapshot.json").read_text(encoding="utf-8"))
     by_name = {t["name"]: t for t in snapshot["tools"]}
-    assert len(by_name) == 42
+    assert len(by_name) == 45
     assert by_name["list_teams"] == {
         "name": "list_teams",
         "read_only": True,

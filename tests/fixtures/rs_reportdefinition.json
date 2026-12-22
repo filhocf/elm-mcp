@@ -1,0 +1,48 @@
+{
+  "@graph": [
+    {
+      "@type": "ReportDefinition",
+      "@id": "https://elm.example.com/rs/reportdefinition/305",
+      "identifier": "305",
+      "title": "Defects by team",
+      "creator": "https://elm.example.com/jts/users/jdoe",
+      "visibility": "public",
+      "modified": "2024-08-08T10:35:21.874-03:00",
+      "reportVersion": "7.0.1 SR1",
+      "reportVisualizationKind": [
+        "http://jazz.net/ns/reporting/sparqlreporting#Table-Visualization"
+      ],
+      "reportQuery": "https://elm.example.com/rs/query/319"
+    },
+    {
+      "@type": "ReportQueryDataItem",
+      "dataItemPosition": 2,
+      "reportQueryDisplayValueVariable": "TEAM_NAME",
+      "dataItemType": "http://www.w3.org/2001/XMLSchema#string",
+      "title": "Team"
+    },
+    {
+      "@type": "ReportQueryDataItem",
+      "dataItemPosition": 1,
+      "reportQueryDisplayValueVariable": "REFERENCE_ID",
+      "dataItemType": "http://www.w3.org/2001/XMLSchema#integer",
+      "title": "Id"
+    },
+    {
+      "@type": "ReportQueryDataItem",
+      "dataItemPosition": 3,
+      "aggregateFunction": "count",
+      "dataItemType": "http://www.w3.org/2001/XMLSchema#integer",
+      "title": "Row count"
+    },
+    {
+      "@type": "ReportParameter",
+      "reportQueryVariable": "ProjectIds",
+      "title": "Limit the scope"
+    },
+    {
+      "@type": "ReportTableVisualization",
+      "@id": "https://elm.example.com/rs/reportdefinition/305#report"
+    }
+  ]
+}
