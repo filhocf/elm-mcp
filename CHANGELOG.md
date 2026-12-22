@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- `ELM_READ_ONLY=1` (`true`/`yes`) starts the server without any write tool (including `download_attachment`); off by default, the tool contract is unchanged.
+
 ## [0.7.0] - 2026-12-20
 
 42 tools (22 read-only, 20 that write). One new tool, one new filter, and the Windows and session fixes below.
