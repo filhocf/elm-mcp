@@ -593,6 +593,7 @@ async def log_time(
     time_code: str | None = None,
     comment: str | None = None,
     dry_run: bool = True,
+    allow_duplicate: bool = False,
 ) -> dict:
     """Log hours on a Task's time sheet (Time Tracking) for the signed-in user (writes to the ALM).
 
@@ -607,6 +608,8 @@ async def log_time(
         comment: optional text stored as the comment of the entry's link
         dry_run: True (default) checks everything and returns what WOULD be written, without writing. Pass
             False to write.
+        allow_duplicate: False (default) refuses an entry identical to one already on the sheet (same user, day,
+            duration and code), so a repeated call does not log twice; True logs it anyway
 
     Checks before any write: the type, the owner, the time code, and that the sheet has no identical entry
     (same user, day, duration and code). One save request is sent, never resent; the sheet is then read again
@@ -616,7 +619,7 @@ async def log_time(
     "entry_uri", "id", "date", "hours", "time_code", "user", "comment", "item_total_hours"}; `verified` is false
     if the new entry was not found when the sheet was read back (check list_time).
     """
-    return await hours_write.log_time(id, date, hours, time_code, comment, dry_run)
+    return await hours_write.log_time(id, date, hours, time_code, comment, dry_run, allow_duplicate)
 
 
 @tool

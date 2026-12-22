@@ -218,6 +218,7 @@ async def log_time(
     time_code: str | None = None,
     comment: str | None = None,
     dry_run: bool = True,
+    allow_duplicate: bool = False,
 ) -> dict:
     """Add one time sheet entry to Task ``id`` for the signed-in user (see the ``log_time`` tool docstring)."""
     wid, millis = _validate(id, date, hours, time_code, comment)
@@ -241,11 +242,11 @@ async def log_time(
     context = await _item_context(client, wid)
     code = _choose_code(await _time_codes(client, context["contextId"]), time_code)
     before = await _sheet(client, item)
-    for entry in before:
+    for entry in before if not allow_duplicate else ():
         if _same_entry(entry, date, millis, code, user):
             raise ValueError(
                 f"An identical entry already exists ({entry['entry_uri']}): same day, duration, time code and "
-                "user. Nothing was written."
+                "user. Nothing was written. Pass allow_duplicate=True if a second identical entry is intended."
             )
     current = sheet._ms(item.get("rtc_cm:timeSpent"))
     total = int(current + millis)
