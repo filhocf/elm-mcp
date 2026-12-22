@@ -1,0 +1,11 @@
+{
+  "@type": "ReportDefinitionList",
+  "title": "Report Definition List",
+  "@id": "https://elm.example.com/rs/reportdefinition",
+  "memberReportDefinition": [
+    "https://elm.example.com/rs/reportdefinition/101",
+    "https://elm.example.com/rs/reportdefinition/305",
+    "https://elm.example.com/rs/reportdefinition/204",
+    "https://elm.example.com/rs/reportdefinition/50"
+  ]
+}
