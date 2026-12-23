@@ -34,14 +34,14 @@ def run(monkeypatch, *argv):
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv not available to build the wheel")
-def test_wheel_contains_the_six_skills(tmp_path):
+def test_wheel_contains_the_seven_skills(tmp_path):
     out = tmp_path / "dist"
     done = subprocess.run(
         ["uv", "build", "--wheel", "--out-dir", str(out), str(REPO)], check=False, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr
     names = zipfile.ZipFile(next(out.glob("*.whl"))).namelist()
-    assert len(SKILLS) == 6
+    assert len(SKILLS) == 7
     for skill in SKILLS:
         assert f"elm_mcp/skills/{skill}/SKILL.md" in names
 
@@ -66,7 +66,7 @@ def test_skills_install_default_dest(home, monkeypatch, capsys, agent, rel):
     assert run(monkeypatch, "skills", "install", "--agent", agent) == 0
     for skill in SKILLS:
         assert (home / rel / skill / "SKILL.md").read_text() == (REPO / "skills" / skill / "SKILL.md").read_text()
-    assert capsys.readouterr().out.count("installed") == 6
+    assert capsys.readouterr().out.count("installed") == 7
 
 
 def test_skills_install_hermes_honours_hermes_home(home, monkeypatch):
@@ -90,7 +90,7 @@ def test_skills_install_keeps_different_skill_without_force(home, monkeypatch, c
     assert mine.read_text() == "my edits"
     out = capsys.readouterr().out
     assert "skipped elm-qm: differs" in out
-    assert out.count("\ninstalled") + out.startswith("installed") == 5
+    assert out.count("\ninstalled") + out.startswith("installed") == 6
 
 
 def test_skills_install_force_overwrites_and_identical_is_skipped(home, monkeypatch, capsys):
@@ -101,7 +101,7 @@ def test_skills_install_force_overwrites_and_identical_is_skipped(home, monkeypa
     assert mine.read_text() == (REPO / "skills" / "elm-qm" / "SKILL.md").read_text()
     assert "overwrote elm-qm" in capsys.readouterr().out
     assert run(monkeypatch, "skills", "install", "--agent", "kiro") == 0
-    assert capsys.readouterr().out.count("already up to date") == 6
+    assert capsys.readouterr().out.count("already up to date") == 7
 
 
 def test_skills_install_rejects_unknown_agent(home, monkeypatch):

@@ -38,6 +38,19 @@ other value keeps every tool (the default). The mode is read at startup: restart
 {"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_READ_ONLY": "1"}}}}
 ```
 
+## Process administration (opt-in)
+
+Creating and renaming teams, managing members and roles, and creating or assigning work item categories change
+the configuration of the whole team (every member of the project area). These tools exist only when the server
+starts with `ELM_ENABLE_ADMIN=1` (and never with `ELM_READ_ONLY`):
+
+```json
+{"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_ENABLE_ADMIN": "1"}}}}
+```
+
+Each one shows what it would write (`dry_run=True`, the default); review it, then call again with
+`dry_run=False`. Categories use an internal EWM service (no IBM support). See `docs/TOOLS.md`.
+
 ## Discovery (before you write)
 
 Writing a requirement or work item needs shape and field values that differ per project area.

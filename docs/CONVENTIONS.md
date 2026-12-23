@@ -66,3 +66,5 @@ keywords into PT-BR prose.
   After an INTENTIONAL change to a tool, regenerate it with `uv run python scripts/update_contract.py` and record
   the change in `CHANGELOG.md`. Removing/renaming a tool or parameter, or a new required parameter, is a breaking
   change: minor version bump (0.x) and a line under `### Changed`/`### Removed`.
+- **rule** — opt-in tools (registered only with an environment variable, e.g. `ELM_ENABLE_ADMIN`) stay out of the
+  default snapshot; their contract lives in `tests/contract/tools.admin.snapshot.json`, written by the same script.

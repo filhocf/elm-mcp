@@ -6,12 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Added
-- The six skills ship inside the wheel (`elm_mcp/skills/`); `elm-mcp skills list` shows them with their versions.
+- The seven skills ship inside the wheel (`elm_mcp/skills/`); `elm-mcp skills list` shows them with their versions.
 - `elm-mcp skills install --agent kiro|opencode|hermes [--dest DIR] [--force]` copies the skills into the agent's global skills folder without overwriting a different copy unless `--force`.
 - `elm-mcp configure --client kiro|opencode|hermes [--file PATH] [--dry-run] [--force]` adds the `uvx elm-mcp` server (no password) to the client's config, keeping the rest of the file and writing a backup first.
 - `upload_requirement_attachment(requirement_uri, path, name=None)` attaches a local file to a DOORS Next (RM) requirement (a wrapper-resource artifact linked with an `Embedding` link), with the same safeguards as `upload_attachment` (`ELM_UPLOAD_DIR` opt-in, `ELM_MAX_UPLOAD_MB`, file opened once without following symlinks, the error names the orphan artifact). `ELM_RM_ATTACHMENT_TYPE` (optional shape URI) sets the artifact type. Hidden by `ELM_READ_ONLY`.
 - `list_requirement_attachments(requirement_uri)` lists the files attached to an RM requirement.  
 - `get_workitem_history(id, limit=50)` lists who changed what and when on a work item (field, from, to, date, author), newest first, and `get_requirement_history(uri, limit=50)` does the same for a DOORS Next requirement. Both are read only. The content of an old requirement revision is not read: the server has no documented endpoint for it.
+- `list_workitem_actions(id)` (read only) lists the workflow actions valid for one work item in its current state, each with the fields the server requires to run it. It uses an internal EWM service (a query, nothing is written).
+- Process administration, opt-in with `ELM_ENABLE_ADMIN=1` (never registered with `ELM_READ_ONLY`): `create_team_area`, `rename_team_area`, `add_team_member`, `set_member_roles`, `remove_team_member` (Process REST) and `create_category`, `assign_team_to_category` (internal EWM service). They change the whole team's configuration, default to `dry_run=True`, send each write once and read it back. Their contract is in `tests/contract/tools.admin.snapshot.json`.
+- Skill `elm-admin` (`skills/elm-admin/SKILL.md`): when and how to use the process administration tools.
 
 ### Fixed
 - Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.

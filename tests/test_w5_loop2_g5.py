@@ -55,8 +55,8 @@ async def test_snapshot_marks_download_attachment_as_a_write_tool():
     by_name = {t["name"]: t for t in snap["tools"]}
     assert by_name["download_attachment"]["read_only"] is False
     assert (
-        sum(t["read_only"] for t in snap["tools"]) == 28
-    )  # 22 + list_reports, get_report, run_report + list_requirement_attachments + the two history tools
+        sum(t["read_only"] for t in snap["tools"]) == 29
+    )  # 22 + list_reports, get_report, run_report + list_requirement_attachments + the two history tools + list_workitem_actions
     assert (
         sum(not t["read_only"] for t in snap["tools"]) == 22
     )  # 14 + the 5 QM write tools of W6 + upload_attachment (#97) + log_time (SPEC-log-time) + upload_requirement_attachment

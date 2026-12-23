@@ -3,7 +3,7 @@ name: elm-workitems
 description: "Search, read, create, update, transition and organize work items in an IBM ELM CCM (RTC / EWM) project area through elm-mcp, including parent/child hierarchy, iterations and workflow state changes. Use when managing tasks/stories, building a backlog hierarchy, assigning owners, planning into iterations, moving items through their workflow, or finding who changed what on an item and when (history)."
 metadata:
   version: "0.3.0"
-  keywords: "workitem, work item, ccm, rtc, ewm, task, story, backlog, iteration, plannedfor, transition, state, parent, child, hierarchy, owner, custom fields, comment, link, history, audit, who changed, hours, timesheet, attachment, duplicate, if_exists, profile, elm"
+  keywords: "workitem, work item, ccm, rtc, ewm, task, story, backlog, iteration, plannedfor, transition, state, valid actions, required fields, parent, child, hierarchy, owner, custom fields, comment, link, history, audit, who changed, hours, timesheet, attachment, duplicate, if_exists, profile, elm"
 ---
 
 # ELM Work Items — CCM / RTC / EWM
@@ -116,6 +116,10 @@ hardcoded — discover them first with the **`elm-discovery`** skill.
   field's range (integer, boolean, decimal) and an enumerated field takes the label (as `list_fields` shows it; an ambiguous label is refused listing the ids), the id or the URI.
 - `list_workflow(project, type, refresh=False)`: states (`id`, `title`, `group`) and action ids for
   `transition_workitem`.
+- `list_workitem_actions(id)`: the actions valid for THIS item in its current state, each with the
+  `required_fields` the server demands to run it. Prefer it over `list_workflow` before a
+  `transition_workitem`: fill the required fields first (`update_workitem`/`set_field`), then transition.
+  Internal EWM service (read only).
 
 ### Hours and attachments
 

@@ -739,6 +739,17 @@
       ]
     },
     {
+      "name": "list_workitem_actions",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
       "name": "list_workitems",
       "read_only": true,
       "parameters": [
