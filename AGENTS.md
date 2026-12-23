@@ -14,6 +14,7 @@ src/elm_mcp/
 ├── tls.py            # TLS verify setting from env (no config import; safe at import time)
 ├── auth.py           # Jazz form-based auth, singleton httpx.AsyncClient with cookies
 ├── oslc.py           # OSLC service discovery + query (handles 3 different ELM API patterns)
+├── history.py        # Change history, read only: work item field changes (EWM itemHistory diff) and requirement changes (DOORS Next publish history)
 ├── hours.py          # Time sheet reading: list_time, get_hours (ms -> h, 8 concurrent reads)
 ├── hours_write.py    # Time sheet writing: log_time (dry_run by default; internal workItem2 save, one request, read back)
 ├── xmlscan.py        # Linear-time scanners for server XML (tags, attributes, blocks, strip tags); replaces the quadratic regexes (#88)
@@ -22,7 +23,7 @@ src/elm_mcp/
 ├── markdown_xhtml.py # Markdown subset to XHTML for the RM primaryText (own converter, all text escaped, http/https/mailto only)
 ├── reports.py        # Report Builder (JRS, /rs) reading: list/describe definitions, run one report via its dataservice (web OAuth on 401, hard deadline)
 ├── qm_write.py       # ETM (QM) writing: create by title, update/link by byte edits of the re-read RDF/XML, delete
-└── server.py         # MCP server with 48 tools (26 read-only, 22 write)
+└── server.py         # MCP server with 50 tools (28 read-only, 22 write)
 
 tests/
 ├── test_auth.py      # Auth flow mocking

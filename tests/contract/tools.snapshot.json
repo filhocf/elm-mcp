@@ -375,6 +375,23 @@
       ]
     },
     {
+      "name": "get_requirement_history",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "uri",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 50
+        }
+      ]
+    },
+    {
       "name": "get_test_coverage",
       "read_only": true,
       "parameters": [
@@ -410,6 +427,23 @@
           "name": "id",
           "type": "string",
           "required": true
+        }
+      ]
+    },
+    {
+      "name": "get_workitem_history",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 50
         }
       ]
     },

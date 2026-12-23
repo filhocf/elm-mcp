@@ -1,9 +1,9 @@
 ---
 name: elm-workitems
-description: Search, read, create, update, transition and organize work items in an IBM ELM CCM (RTC / EWM) project area through elm-mcp, including parent/child hierarchy, iterations and workflow state changes. Use when managing tasks/stories, building a backlog hierarchy, assigning owners, planning into iterations, or moving items through their workflow.
+description: "Search, read, create, update, transition and organize work items in an IBM ELM CCM (RTC / EWM) project area through elm-mcp, including parent/child hierarchy, iterations and workflow state changes. Use when managing tasks/stories, building a backlog hierarchy, assigning owners, planning into iterations, moving items through their workflow, or finding who changed what on an item and when (history)."
 metadata:
-  version: "0.2.0"
-  keywords: "workitem, work item, ccm, rtc, ewm, task, story, backlog, iteration, plannedfor, transition, state, parent, child, hierarchy, owner, custom fields, comment, link, hours, timesheet, attachment, duplicate, if_exists, profile, elm"
+  version: "0.3.0"
+  keywords: "workitem, work item, ccm, rtc, ewm, task, story, backlog, iteration, plannedfor, transition, state, parent, child, hierarchy, owner, custom fields, comment, link, history, audit, who changed, hours, timesheet, attachment, duplicate, if_exists, profile, elm"
 ---
 
 # ELM Work Items — CCM / RTC / EWM
@@ -93,6 +93,14 @@ hardcoded — discover them first with the **`elm-discovery`** skill.
    owner=None, if_exists="error", filed_against=None, custom_fields=None, verbose=False)` creates a work item
    linked as a child of `parent_id` (`filed_against`, `custom_fields` and `if_exists` as in
    `create_workitem`; it returns the same summary) — use this to build a backlog hierarchy under a story/epic.
+
+### History
+
+- `get_workitem_history(id, limit=50)` -> `{"id", "versions", "changes": [{"date", "author", "field", "from", "to"}], "truncated"}`:
+  who changed what and when, newest first, one row per changed field. `field` is `summary`, `description`, `state`, `owner`,
+  `type`, `priority`, `severity`, `planned_for`, `filed_against`, `due_date` or `tags`; `from`/`to` are text (`null` when empty).
+  The first version is the creation, not a change. One read-only request; `truncated=true` means older changes were left out
+  (raise `limit`, up to 500). Changes to other fields (links, custom attributes, attachments) are not listed.
 
 ### Collaboration
 
