@@ -45,6 +45,32 @@ Requires Python 3.10 or newer. **uv is optional**: every option below except `uv
 
 Check that it runs: `elm-mcp --help` prints the usage. With no argument (or `serve`) it starts the MCP server on stdio.
 
+### Quick start (3 steps)
+
+```bash
+uvx elm-mcp login                          # 1. store your ELM credentials
+uvx elm-mcp configure --client kiro        # 2. register the server (kiro | opencode | hermes)
+uvx elm-mcp skills install --agent kiro    # 3. install the bundled skills (kiro | opencode | hermes)
+```
+
+Windows PowerShell (native, no WSL; `uv` from <https://docs.astral.sh/uv/>):
+
+```powershell
+uvx elm-mcp login
+uvx elm-mcp configure --client kiro
+uvx elm-mcp skills install --agent kiro
+```
+
+`configure` writes the server block (`uvx elm-mcp`, never a password) to `~/.kiro/settings/mcp.json`,
+`~/.config/opencode/opencode.json` or `~/.hermes/config.yaml` (`$HERMES_HOME` is honoured; `%USERPROFILE%` is the home on
+Windows). It keeps the rest of the file, saves a `.bak-<timestamp>` copy first, and `--dry-run` only prints the diff. An
+existing, different `elm` entry is kept unless you pass `--force`. A `opencode.jsonc` with comments, or a Hermes
+`mcp_servers` written inline, is not edited: the command prints the block to paste. Use `--file PATH` for another file.
+
+`skills install` copies the skills to `~/.kiro/skills/`, `~/.config/opencode/skills/` or `~/.hermes/skills/`
+(`--dest DIR` for another folder). A skill that differs from the installed one is skipped unless `--force`;
+`elm-mcp skills list` shows what the package carries.
+
 ## Configure
 
 One-time credential setup (interactive):
@@ -71,7 +97,7 @@ trust store); `ELM_VERIFY_TLS=false` turns verification off (not recommended; lo
 (`b64:<base64>` to pass it encoded; `b64:b64:x` is the literal text `b64:x`). **Breaking:** a base64 `ELM_PASSWORD` without the
 `b64:` prefix is no longer decoded, and a plaintext `password` in `~/.elm_creds.json` is an error: run `elm-mcp login` again.
 
-Optional settings: `ELM_READ_ONLY` (`1`/`true`/`yes`: the server registers only the read tools; see `docs/USAGE.md`), `ELM_UPLOAD_DIR` (root `upload_attachment` may read files from; unset means the tool is disabled; `/` allows everything; hardlinks and empty files are accepted; relative paths use the current directory; the POST timeout is the client's, 60 s) and `ELM_MAX_UPLOAD_MB` (its size cap, default 10), `ELM_MAX_DOWNLOAD_MB` (size cap of `download_attachment`, default 50), `ELM_DOWNLOAD_DIR` (root that confines its `dest`; the tool writes a local file, so it is not read only; 25 tools read only, 21 write; 46 in total), `ELM_DOWNLOAD_TIMEOUT` (its deadline in seconds, default 300), `ELM_CACHE_TTL` (seconds of the in-memory discovery cache, default 300, `0` turns it off) and
+Optional settings: `ELM_READ_ONLY` (`1`/`true`/`yes`: the server registers only the read tools; see `docs/USAGE.md`), `ELM_ENABLE_ADMIN` (`1`/`true`/`yes`: adds 11 administration tools: 7 for teams, members, roles and categories, which change the whole team's configuration, and 4 that create and change iterations and releases, shared by the whole project area; off by default), `ELM_UPLOAD_DIR` (root `upload_attachment` and `upload_requirement_attachment` may read files from; unset means the tool is disabled; `/` allows everything; hardlinks and empty files are accepted; relative paths use the current directory; the POST timeout is the client's, 60 s) and `ELM_MAX_UPLOAD_MB` (its size cap, default 10), `ELM_MAX_DOWNLOAD_MB` (size cap of `download_attachment`, default 50), `ELM_DOWNLOAD_DIR` (root that confines its `dest`; the tool writes a local file, so it is not read only; 30 tools read only, 22 write; 52 in total), `ELM_DOWNLOAD_TIMEOUT` (its deadline in seconds, default 300), `ELM_CACHE_TTL` (seconds of the in-memory discovery cache, default 300, `0` turns it off) and
 `ELM_MCP_PROFILE_DIR` (directory of the local profile, default `~/.elm-mcp/profiles/`). To start a profile from the
 discovery of a project (read-only, JSON on stdout):
 

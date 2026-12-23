@@ -38,6 +38,21 @@ other value keeps every tool (the default). The mode is read at startup: restart
 {"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_READ_ONLY": "1"}}}}
 ```
 
+## Administration (opt-in)
+
+Creating and renaming teams, managing members and roles, and creating or assigning work item categories change
+the configuration of the whole team (every member of the project area). Creating and changing iterations (sprints)
+and releases changes the planning of the whole project area. These tools exist only when the server starts with
+`ELM_ENABLE_ADMIN=1` (and never with `ELM_READ_ONLY`):
+
+```json
+{"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_ENABLE_ADMIN": "1"}}}}
+```
+
+Each one shows what it would write (`dry_run=True`, the default); review it, then call again with
+`dry_run=False`. Categories, iterations and releases use internal EWM services (no IBM support). `list_releases`
+is a read and is always there. See `docs/TOOLS.md`.
+
 ## Discovery (before you write)
 
 Writing a requirement or work item needs shape and field values that differ per project area.
@@ -187,7 +202,7 @@ update_workitem(id="629772", custom_fields={"rtc_cm:someField": "value"})
   pass `filed_against` (a category URI from `list_fields`/`inspect_workitem`) to choose it.
 - Current-iteration auto-discovery prefers bounded iterations (with an end date); pass
   `planned_for` explicitly if your sprint is not picked up.
-- `list_iterations` fetches details per iteration and can be slow on projects with many.
+- `list_iterations` keeps only the iterations of the requested project area. The server lists every area, so the first call reads one document per iteration of the whole server and can be slow; the result is cached per project area.
 - State changes go through `transition_workitem` (workflow action), not `update_workitem`.
 - RM (DOORS Next) discovery differs from CCM (OSLC 1.0 vs 2.0 catalog shapes).
 - QM (ETM) is read-only today; test-case write and cross-domain OSLC links are planned.

@@ -1,9 +1,9 @@
 ---
 name: elm-requirements
-description: Search, read, create and update requirements in an IBM ELM RM (DOORS Next) project area through elm-mcp. Use when you need to find existing requirements, read one by URI, or author/revise a requirement with HTML content filed under the right folder and shape.
+description: "Search, read, create, update and attach files to requirements in an IBM ELM RM (DOORS Next) project area through elm-mcp. Use when you need to find existing requirements, read one by URI, author/revise a requirement with HTML content filed under the right folder and shape, attach a local file (for example a Word document) to a requirement, or find who changed a requirement and when (history)."
 metadata:
-  version: "0.2.0"
-  keywords: "requirement, requirements, rm, doors, doors next, create, update, search, oslc, primarytext, xhtml, folder, instanceshape, elm"
+  version: "0.4.0"
+  keywords: "attachment, upload, wrapper resource, requirement, requirements, rm, doors, doors next, create, update, search, history, audit, revision, oslc, primarytext, xhtml, folder, instanceshape, elm"
 ---
 
 # ELM Requirements — RM / DOORS Next
@@ -13,7 +13,7 @@ metadata:
 Work with requirements in an IBM ELM **RM** (DOORS Next) project area: find them, read
 them, create new ones and revise existing ones. Covers:
 `search_requirements`, `get_requirement`, `create_requirement`, `update_requirement`,
-`delete_requirement`.
+`delete_requirement`, `upload_requirement_attachment`, `list_requirement_attachments`.
 
 Creating a requirement needs a requirement **type** (required) and, usually, a target folder.
 Neither is hardcoded — you discover them first. See the
@@ -41,6 +41,13 @@ Neither is hardcoded — you discover them first. See the
    (see `docs/USAGE.md`). It returns `{"items": [...], "truncated": bool}` plus `total` (when the server reports it) and `configuration` (the stream used, when known); `truncated=true` means there are more items than `limit`.
 2. **Read one.** `get_requirement(uri)` fetches a single requirement by its OSLC URI (the
    URI comes from a search result or is already known).
+
+**History.** `get_requirement_history(uri, limit=50)` -> `{"uri", "id", "title", "type", "changes":
+[{"date", "author", "field", "action", "from", "to", "rich_text"?}], "truncated"}`, newest first, one row per
+changed attribute (`action` is `added`, `modified` or `removed`). For rich text (the main text) the server gives only
+revision ids: `from`/`to` are those ids and `rich_text` is `true`. The CONTENT of an old revision is not available
+through a documented endpoint, so there is no tool for it. Module artifacts can time out on the server; the tool
+reports that as an error. Read only.
 
 ### Create (discover first)
 
@@ -86,6 +93,20 @@ Neither is hardcoded — you discover them first. See the
    warns if the ETag did not change.
 9. **Delete.** `delete_requirement(uri)` is irreversible and unconditional (no ETag check); it is
    confirmed by re-reading (404/410). Ask the user before calling it.
+
+### Attach a file
+
+10. **Attach.** `upload_requirement_attachment(requirement_uri, path, name=None)` uploads a LOCAL file and
+    links it to the requirement. It is refused unless `ELM_UPLOAD_DIR` is set; `path` must be a regular file
+    inside that folder and within `ELM_MAX_UPLOAD_MB` (default 10). The file becomes an artifact of its own
+    (a wrapper resource) linked with an `Embedding` link; the artifact title is `name` (default: the file name).
+    The file is sent once. If setting the title or the link fails, the error gives the artifact URI and says
+    "not linked": do not repeat the upload, link or delete that artifact instead. Uploading the same file
+    again creates another artifact.
+11. **List.** `list_requirement_attachments(requirement_uri)` returns `[{uri, name, identifier, type,
+    download_uri}]`. `get_requirement` also shows the link, as an `Embedding` property whose prefix the server
+    chooses. The artifact is typed like the requirement unless `ELM_RM_ATTACHMENT_TYPE` (a shape URI) is set.
+    With `ELM_READ_ONLY` the upload tool is not available.
 
 ## Examples
 

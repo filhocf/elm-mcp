@@ -375,6 +375,23 @@
       ]
     },
     {
+      "name": "get_requirement_history",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "uri",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 50
+        }
+      ]
+    },
+    {
       "name": "get_test_coverage",
       "read_only": true,
       "parameters": [
@@ -410,6 +427,23 @@
           "name": "id",
           "type": "string",
           "required": true
+        }
+      ]
+    },
+    {
+      "name": "get_workitem_history",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false,
+          "default": 50
         }
       ]
     },
@@ -598,6 +632,23 @@
       ]
     },
     {
+      "name": "list_releases",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "include_archived",
+          "type": "boolean",
+          "required": false,
+          "default": false
+        }
+      ]
+    },
+    {
       "name": "list_reports",
       "read_only": true,
       "parameters": [
@@ -612,6 +663,17 @@
           "type": "integer",
           "required": false,
           "default": 50
+        }
+      ]
+    },
+    {
+      "name": "list_requirement_attachments",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "requirement_uri",
+          "type": "string",
+          "required": true
         }
       ]
     },
@@ -690,6 +752,17 @@
           "type": "boolean",
           "required": false,
           "default": false
+        }
+      ]
+    },
+    {
+      "name": "list_workitem_actions",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
         }
       ]
     },
@@ -1065,6 +1138,28 @@
       "parameters": [
         {
           "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "upload_requirement_attachment",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "requirement_uri",
           "type": "string",
           "required": true
         },

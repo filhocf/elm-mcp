@@ -11,7 +11,21 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports
+from . import (
+    attachments,
+    cache,
+    history,
+    hours,
+    hours_write,
+    oslc,
+    process_admin,
+    profile,
+    qm,
+    qm_write,
+    reports,
+    rm_attachments,
+    timeline_admin,
+)
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -31,14 +45,20 @@ def read_only_mode() -> bool:
     return os.environ.get("ELM_READ_ONLY", "").strip().lower() in {"1", "true", "yes"}
 
 
+def admin_mode() -> bool:
+    """True when ELM_ENABLE_ADMIN is 1/true/yes (case-insensitive): the process administration writes are registered."""
+    return os.environ.get("ELM_ENABLE_ADMIN", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _register(
-    func: Callable[..., Awaitable[_T]], read_only: bool, destructive: bool | None = None
+    func: Callable[..., Awaitable[_T]], read_only: bool, destructive: bool | None = None, admin: bool = False
 ) -> Callable[..., Awaitable[_T]]:
     """Register an async MCP tool, translating domain errors into ToolError.
 
     ``read_only`` is published as the MCP ``readOnlyHint`` annotation (part of the versioned
     contract in tests/contract/tools.snapshot.json). ``destructive`` is the ``destructiveHint`` (only
-    meaningful for a write tool; None leaves it unset).
+    meaningful for a write tool; None leaves it unset). ``admin`` marks a process administration write
+    (SPEC-process-admin): registered only with ELM_ENABLE_ADMIN, and never in ELM_READ_ONLY.
 
     OSLC/discovery failures surface from oslc.py as ValueError/RuntimeError
     (e.g. "Project not found", "No query capability found"). Without this wrap
@@ -59,6 +79,8 @@ def _register(
 
     if not read_only and read_only_mode():
         return wrapper  # ELM_READ_ONLY: the tool is never exposed to the client
+    if admin and not admin_mode():
+        return wrapper  # process administration is opt-in (ELM_ENABLE_ADMIN)
     annotations = ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive)
     return mcp.tool(annotations=annotations)(wrapper)
 
@@ -79,6 +101,24 @@ def local_write_tool(func: Callable[..., Awaitable[_T]]) -> Callable[..., Awaita
     It is NOT read only (clients must ask before running it) and is flagged destructive (it can overwrite).
     """
     return _register(func, read_only=False, destructive=True)
+
+
+_ADMIN_NOTE = (
+    "Changes the process configuration of the whole team: it affects every member of the project area. "
+    'dry_run=True (default) reads and validates everything and returns {"dry_run": true, "would_write", '
+    '"warning"} without writing; pass dry_run=False to write. The write is sent once and read back (verified). '
+    "Permissions are checked by the server."
+)
+
+
+def admin_tool(destructive: bool) -> Callable[[Callable[..., Awaitable[_T]]], Callable[..., Awaitable[_T]]]:
+    """Register a process administration WRITE tool: only with ELM_ENABLE_ADMIN (and not ELM_READ_ONLY)."""
+
+    def decorator(func: Callable[..., Awaitable[_T]]) -> Callable[..., Awaitable[_T]]:
+        func.__doc__ = f"{(func.__doc__ or '').rstrip()}\n\n    {_ADMIN_NOTE}\n"  # before registration
+        return _register(func, read_only=False, destructive=destructive, admin=True)
+
+    return decorator
 
 
 @read_tool
@@ -335,37 +375,23 @@ async def get_test_results(project: str, test_case: str | None = None) -> dict:
 
 @read_tool
 async def list_iterations(project: str) -> list[dict]:
-    """List iterations (sprints/releases) for an RTC project with title and dates."""
+    """List the iterations (sprints/releases) of an RTC project with title and dates.
+
+    Only iterations of the requested project area are returned (the server also lists those of every
+    other area; they are filtered out). The first call walks the whole server feed and can take a while.
+    """
     project_url = await oslc._resolve_project_url("ccm", project)
-    parts = project_url.split("/contexts/")
-    project_area_id = parts[1].split("/")[0] if len(parts) > 1 else project_url.rstrip("/").split("/")[-1]
-    client = await oslc.get_client()
-    url = f"{settings.elm_url}/ccm/oslc/iterations?projectArea={project_area_id}"
-    resp = await oslc.fetch(
-        client, "GET", url, "list_iterations", headers={"Accept": "application/json", "OSLC-Core-Version": "2.0"}
-    )
-    results = resp.json().get("oslc:results", [])
-    iterations = []
-    for r in results:
-        iter_uri = r.get("rdf:resource")
-        if not iter_uri:
-            continue
-        detail = await client.get(
-            oslc.assert_same_origin(iter_uri), headers={"Accept": "application/json", "OSLC-Core-Version": "2.0"}
-        )
-        if detail.status_code != 200:
-            continue
-        d = detail.json()
-        iterations.append(
-            {
-                "title": d.get("dcterms:title", ""),
-                "identifier": d.get("dcterms:identifier", ""),
-                "start_date": (d.get("rtc_cm:startDate") or "")[:10] or None,
-                "end_date": (d.get("rtc_cm:endDate") or "")[:10] or None,
-                "uri": iter_uri,
-            }
-        )
-    return iterations
+    return [
+        {
+            "title": d.get("dcterms:title", ""),
+            "identifier": d.get("dcterms:identifier", ""),
+            "start_date": (d.get("rtc_cm:startDate") or "")[:10] or None,
+            "end_date": (d.get("rtc_cm:endDate") or "")[:10] or None,
+            "uri": item["uri"],
+        }
+        for item in await oslc.project_iterations(project_url)
+        for d in [item["detail"]]
+    ]
 
 
 @read_tool
@@ -591,6 +617,41 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
     that name. Returns {"id", "name", "uri", "size", "type", "linked": true}.
     """
     return await attachments.upload_attachment(id, path, name)
+
+
+@tool
+async def upload_requirement_attachment(requirement_uri: str, path: str, name: str | None = None) -> dict:
+    """Upload a LOCAL file and attach it to a requirement of a DOORS Next (RM) project (writes to the ALM).
+
+    The file is stored as a wrapper-resource artifact (a requirement of its own that wraps the bytes) and linked
+    to the requirement with an Embedding link. Read it back with list_requirement_attachments or get_requirement.
+
+    Args:
+        requirement_uri: OSLC URI of the requirement (from search_requirements or create_requirement)
+        path: the local file; it must be a regular file inside ELM_UPLOAD_DIR (symlinks and `..` resolved)
+        name: artifact title (default: the base name of `path`; blank counts as not given; base name only,
+            control characters removed, at most 255 bytes UTF-8)
+
+    Refused unless ELM_UPLOAD_DIR is set. The size is capped by ELM_MAX_UPLOAD_MB (default 10), checked before the
+    file is read. The artifact gets the requirement's own type, or the shape URI in ELM_RM_ATTACHMENT_TYPE when set.
+    The file is sent once; if setting the title or the link then fails, the error gives the artifact URI (left
+    without link, it is not resent). Uploading the same file again creates another artifact. Returns
+    {"id", "name", "uri", "size", "type", "linked": true}.
+    """
+    return await rm_attachments.upload_requirement_attachment(requirement_uri, path, name)
+
+
+@read_tool
+async def list_requirement_attachments(requirement_uri: str) -> list[dict]:
+    """List the files attached to a requirement of a DOORS Next (RM) project.
+
+    Reads the requirement's Embedding links and returns those whose target is a file (wrapper resource), in link
+    order, at most the first 100 links: [{"uri", "name", "identifier", "type", "download_uri"}].
+
+    Args:
+        requirement_uri: OSLC URI of the requirement
+    """
+    return await rm_attachments.list_requirement_attachments(requirement_uri)
 
 
 @tool
@@ -1152,6 +1213,39 @@ async def list_teams(project: str, include_archived: bool = False, refresh: bool
 
 
 @read_tool
+async def get_workitem_history(id: str, limit: int = 50) -> dict:
+    """Who changed what and when on a work item: field changes between saved versions, newest first.
+
+    Args:
+        id: work item ID
+        limit: Maximum changes returned (1 to 500, default 50)
+
+    Returns {"id", "versions", "changes": [{"date", "author", "field", "from", "to"}], "truncated"}. `field` is one of
+    summary, description, state, owner, type, priority, severity, planned_for, filed_against, due_date, tags;
+    from/to are text (null when empty, long text cut at 500 characters). The first version is the creation,
+    not a change. One read of the Reportable API; `truncated` true means older changes were left out.
+    """
+    return await history.get_workitem_history(id, limit)
+
+
+@read_tool
+async def get_requirement_history(uri: str, limit: int = 50) -> dict:
+    """Who changed what and when on a requirement (DOORS Next), newest first.
+
+    Args:
+        uri: Requirement URI (from search_requirements); a ?revision= suffix is ignored
+        limit: Maximum changes returned (1 to 500, default 50)
+
+    Returns {"uri", "id", "title", "type", "changes": [{"date", "author", "field", "action", "from", "to",
+    "rich_text"?}], "truncated"}. `action` is added/modified/removed. For rich text attributes (such as the
+    main text) the server gives only revision ids: from/to are those ids and `rich_text` is true; the content
+    of an old revision is not available through a documented endpoint. Module artifacts may time out on
+    the server, which is reported as an error.
+    """
+    return await history.get_requirement_history(uri, limit)
+
+
+@read_tool
 async def list_reports(query: str | None = None, limit: int = 50) -> dict:
     """List Report Builder (Jazz Reporting Service) report definitions, newest first.
 
@@ -1192,6 +1286,252 @@ async def run_report(id: str, limit: int = 100, timeout: float = 300) -> dict:
     a private report of another user is refused by the server.
     """
     return await reports.run_report(id, limit, timeout)
+
+
+# ---------------------------------------------------------------------------------------------
+# Process administration (SPEC-process-admin). The write tools exist only with ELM_ENABLE_ADMIN=1.
+# ---------------------------------------------------------------------------------------------
+@read_tool
+async def list_workitem_actions(id: str) -> dict:
+    """List the workflow actions valid for ONE work item in its current state, with their required fields.
+
+    Unlike list_workflow (every action of the type), this asks the server which actions apply now.
+    Args:
+        id: numeric work item ID
+
+    Returns {"id", "state": {"id", "title"}, "required_fields": [...], "actions": [{"id", "title",
+    "required_fields": [...]}]}. required_fields are attribute ids as the server reports them (for an action: the
+    ones required to run it). The action ids are accepted by transition_workitem. Uses an internal EWM service
+    (a query, nothing is written; no IBM support, may change between versions).
+    """
+    return await process_admin.list_workitem_actions(id)
+
+
+@admin_tool(destructive=False)
+async def create_team_area(
+    project: str, name: str, parent_team: str | None = None, description: str | None = None, dry_run: bool = True
+) -> dict:
+    """Create a team area in a CCM project area, under the project area or under parent_team (Process REST).
+
+    Args:
+        project: project area name
+        name: team name; refused when empty, with '/', or used by another team of the project area
+        parent_team: name or id of an active team (default: the project area itself)
+        description: optional description
+        dry_run: True (default) only shows what would be written
+
+    Returns (dry_run=False) {"created", "verified", "id", "name", "uri", "process_uri", "warning"}.
+    """
+    return await process_admin.create_team_area(project, name, parent_team, description, dry_run)
+
+
+@admin_tool(destructive=True)
+async def rename_team_area(project: str, team: str, new_name: str, dry_run: bool = True) -> dict:
+    """Rename a team area, keeping its summary and description (Process REST).
+
+    Args:
+        project: project area name
+        team: name or id of an active team
+        new_name: refused when empty, with '/', equal to the current name or used by another team
+
+    Returns (dry_run=False) {"renamed", "verified", "id", "old_name", "name", "warning"}.
+    """
+    return await process_admin.rename_team_area(project, team, new_name, dry_run)
+
+
+@admin_tool(destructive=False)
+async def add_team_member(
+    project: str, team: str, user: str, roles: list[str] | None = None, dry_run: bool = True
+) -> dict:
+    """Add a user to a team area with the given process roles (Process REST).
+
+    Args:
+        project: project area name
+        team: name or id of an active team
+        user: user id (last segment of /jts/users/<id>); must exist and not be a member yet
+        roles: role ids or labels of the team's process (see the refusal message for the list); none = only the
+            process's implicit role
+
+    Returns (dry_run=False) {"added", "verified", "team", "user", "roles", "warning"}.
+    """
+    return await process_admin.add_team_member(project, team, user, roles, dry_run)
+
+
+@admin_tool(destructive=True)
+async def set_member_roles(project: str, team: str, user: str, roles: list[str], dry_run: bool = True) -> dict:
+    """Make the roles of a team member exactly ``roles``: adds the missing ones, removes the others (Process REST).
+
+    Roles the user holds in a parent area (e.g. the project area) are inherited: they stay and are reported in
+    "inherited". Returns (dry_run=False) {"changed", "verified", "roles", "added", "removed", "inherited",
+    "warning"}; dry_run shows "add" and "remove".
+    """
+    return await process_admin.set_member_roles(project, team, user, roles, dry_run)
+
+
+@admin_tool(destructive=True)
+async def remove_team_member(project: str, team: str, user: str, dry_run: bool = True) -> dict:
+    """Remove a user from a team area (Process REST). The dry run warns when it is the signed-in user.
+
+    Observed: if the user is added again later, roles held before may come back.
+    Returns (dry_run=False) {"removed", "verified", "team", "user", "warning"}.
+    """
+    return await process_admin.remove_team_member(project, team, user, dry_run)
+
+
+@admin_tool(destructive=False)
+async def create_category(
+    project: str,
+    name: str,
+    team: str,
+    parent_category: str | None = None,
+    description: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Create a work item category (Filed Against) associated with a team, which is also its default team.
+
+    Args:
+        project: project area name
+        name: category name, without '/'
+        team: name or id of an active team
+        parent_category: path ("/Root/Parent/" or without the root), id or unique name; default: the root
+            category (required when the project area has more than one root)
+
+    Uses an internal EWM service (no IBM support, may change between versions).
+    Returns (dry_run=False) {"created", "verified", "category", "id", "team", "warning"}.
+    """
+    return await process_admin.create_category(project, name, team, parent_category, description, dry_run)
+
+
+@admin_tool(destructive=True)
+async def assign_team_to_category(project: str, category: str, team: str, dry_run: bool = True) -> dict:
+    """Associate a team with an existing work item category.
+
+    A category keeps ONE team per development line: the team of the same line is REPLACED (the dry run lists
+    "teams_leaving"); teams of other lines stay. Uses an internal EWM service (no IBM support, may change).
+    Returns (dry_run=False) {"assigned", "verified", "category", "team", "teams_leaving", "warning"}.
+    """
+    return await process_admin.assign_team_to_category(project, category, team, dry_run)
+
+
+# ---------------------------------------------------------------------------------------------
+# Planning administration (SPEC-iteracoes-liberacoes). The write tools exist only with ELM_ENABLE_ADMIN=1.
+# ---------------------------------------------------------------------------------------------
+@read_tool
+async def list_releases(project: str, include_archived: bool = False) -> list[dict]:
+    """List the releases (deliverables) of a CCM project area, the values of the work item "Found In" field.
+
+    Args:
+        project: project area name
+        include_archived: also list archived releases
+
+    Returns [{"id", "name", "description", "release_date", "archived", "sequence"}], in the order of the project
+    area editor; release_date is an ISO 8601 UTC instant or null. Uses an internal EWM service (a query, nothing is
+    written; no IBM support, may change between versions).
+    """
+    return await timeline_admin.list_releases(project, include_archived)
+
+
+@admin_tool(destructive=False)
+async def create_iteration(
+    project: str,
+    name: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    parent: str | None = None,
+    timeline: str | None = None,
+    identifier: str | None = None,
+    iteration_type: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Create an iteration (sprint, release iteration) in a timeline of a CCM project area.
+
+    Args:
+        project: project area name
+        name: display name, without '/'
+        start_date, end_date: YYYY-MM-DD (midnight, local time of the server process) or ISO 8601 with offset
+        parent: parent iteration (item id, uri from list_iterations, identifier or unique name); default: the top
+            of the timeline
+        timeline: timeline id or name (default: the project timeline); must match the parent's when both are given
+        identifier: iteration id, unique among its siblings (default: the name)
+        iteration_type: id or label of an iteration type of the process (default: none)
+
+    Uses an internal EWM service: it saves the project area, whose visibility and process are read fresh and sent
+    back unchanged. Returns (dry_run=False) {"created", "verified", "id", "identifier", "name", "start_date",
+    "end_date", "archived", "parent", "timeline", "uri", "warning"}.
+    """
+    return await timeline_admin.create_iteration(
+        project, name, start_date, end_date, parent, timeline, identifier, iteration_type, dry_run
+    )
+
+
+@admin_tool(destructive=True)
+async def update_iteration(
+    project: str,
+    iteration: str,
+    name: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    parent: str | None = None,
+    archived: bool | None = None,
+    iteration_type: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Change an iteration: name, dates, parent (move inside its timeline), archived, iteration type.
+
+    Args:
+        project: project area name
+        iteration: item id, uri from list_iterations, identifier or unique name
+        parent: new parent iteration, or the timeline id/name to move it to the top; children move with it
+        archived: True archives (the iteration stays, hidden from plans), False restores
+        iteration_type: id or label of an iteration type; not read back (the server does not report it)
+
+    None keeps a value. The identifier never changes. Uses an internal EWM service (see create_iteration).
+    Returns (dry_run=False) {"updated", "verified", ...same fields as create_iteration..., "warning"}.
+    """
+    return await timeline_admin.update_iteration(
+        project, iteration, name, start_date, end_date, parent, archived, iteration_type, dry_run
+    )
+
+
+@admin_tool(destructive=False)
+async def create_release(
+    project: str, name: str, description: str | None = None, release_date: str | None = None, dry_run: bool = True
+) -> dict:
+    """Create a release (deliverable) in a CCM project area; names are kept unique (archived ones included).
+
+    Args:
+        project: project area name
+        name: release name, without '/'
+        description: optional description
+        release_date: YYYY-MM-DD or ISO 8601 with offset (optional)
+
+    Uses an internal EWM service (no IBM support, may change). Returns (dry_run=False) {"created", "verified",
+    "id", "name", "description", "release_date", "archived", "sequence", "warning"}.
+    """
+    return await timeline_admin.create_release(project, name, description, release_date, dry_run)
+
+
+@admin_tool(destructive=True)
+async def update_release(
+    project: str,
+    release: str,
+    name: str | None = None,
+    description: str | None = None,
+    release_date: str | None = None,
+    archived: bool | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Change a release: name, description, release date or archived (None keeps a value).
+
+    Args:
+        project: project area name
+        release: release id or name (list_releases)
+        archived: True archives (the release stays on the items that use it), False restores
+
+    Uses an internal EWM service (no IBM support, may change). Returns (dry_run=False) {"updated", "verified",
+    "id", "name", "description", "release_date", "archived", "sequence", "warning"}.
+    """
+    return await timeline_admin.update_release(project, release, name, description, release_date, archived, dry_run)
 
 
 def main():

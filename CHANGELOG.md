@@ -5,8 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
+52 tools by default (30 read-only, 22 not read-only), plus 11 administration tools opt-in with `ELM_ENABLE_ADMIN=1`. Skills ship in the wheel, RM attachments, change history, and process and planning administration.
+
+**Highlights:** `elm-mcp skills install` and `elm-mcp configure` install the skills and the server config; `upload_requirement_attachment` and `list_requirement_attachments` handle files on RM requirements; `get_workitem_history` and `get_requirement_history` show who changed what; `ELM_ENABLE_ADMIN=1` adds team, member, role, category, iteration and release administration (dry run by default); `list_iterations` now returns only the requested project area.
+
+Thanks to Susane Schmidt for the code and the improvement proposals from her mcp-elm project that shaped the time logging, read-only mode and process administration work.
+
+### Added
+- The seven skills ship inside the wheel (`elm_mcp/skills/`); `elm-mcp skills list` shows them with their versions.
+- `elm-mcp skills install --agent kiro|opencode|hermes [--dest DIR] [--force]` copies the skills into the agent's global skills folder without overwriting a different copy unless `--force`.
+- `elm-mcp configure --client kiro|opencode|hermes [--file PATH] [--dry-run] [--force]` adds the `uvx elm-mcp` server (no password) to the client's config, keeping the rest of the file and writing a backup first.
+- `upload_requirement_attachment(requirement_uri, path, name=None)` attaches a local file to a DOORS Next (RM) requirement (a wrapper-resource artifact linked with an `Embedding` link), with the same safeguards as `upload_attachment` (`ELM_UPLOAD_DIR` opt-in, `ELM_MAX_UPLOAD_MB`, file opened once without following symlinks, the error names the orphan artifact). `ELM_RM_ATTACHMENT_TYPE` (optional shape URI) sets the artifact type. Hidden by `ELM_READ_ONLY`.
+- `list_requirement_attachments(requirement_uri)` lists the files attached to an RM requirement.
+- `get_workitem_history(id, limit=50)` lists who changed what and when on a work item (field, from, to, date, author), newest first, and `get_requirement_history(uri, limit=50)` does the same for a DOORS Next requirement. Both are read only. The content of an old requirement revision is not read: the server has no documented endpoint for it.
+- `list_workitem_actions(id)` (read only) lists the workflow actions valid for one work item in its current state, each with the fields the server requires to run it. It uses an internal EWM service (a query, nothing is written).
+- Process administration, opt-in with `ELM_ENABLE_ADMIN=1` (never registered with `ELM_READ_ONLY`): `create_team_area`, `rename_team_area`, `add_team_member`, `set_member_roles`, `remove_team_member` (Process REST) and `create_category`, `assign_team_to_category` (internal EWM service). They change the whole team's configuration, default to `dry_run=True`, send each write once and read it back. Their contract is in `tests/contract/tools.admin.snapshot.json`.
+- Skill `elm-admin` (`skills/elm-admin/SKILL.md`): when and how to use the process administration tools.
+- `list_releases(project, include_archived=False)` (read only) lists the releases (deliverables) of a CCM project area. It uses an internal EWM service (a query).
+- Planning administration, opt-in with `ELM_ENABLE_ADMIN=1` (never registered with `ELM_READ_ONLY`): `create_iteration`, `update_iteration` (name, dates, parent, archived, type), `create_release` and `update_release` (name, description, date, archived). There is no documented write API, so they use internal EWM services; they default to `dry_run=True`, send each write once and read it back (`verified`). The project area save sends back every property it carries as read, and refuses when the read lacks one. `update_iteration` also sends back the current type of every iteration in the save, read from the Reportable REST (without it the server answers 500). Accepted live on a test project area. Their contract is in `tests/contract/tools.admin.snapshot.json`.
+
 ### Fixed
 - Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.
+- `list_iterations` returns only the iterations of the requested project area (the server ignores `?projectArea=` and lists every area, page by page), and the current iteration that `create_workitem` plans a new item on is chosen among them too (an iteration of another area made the server answer 500). The first call walks the whole server feed and is cached per project area.
 
 ## [0.8.0] - 2026-12-22
 

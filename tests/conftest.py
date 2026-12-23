@@ -26,6 +26,7 @@ os.environ.pop("USERPROFILE", None)
 os.environ["ELM_URL"] = "https://elm.example.com"
 os.environ["ELM_USER"] = "jdoe"
 os.environ["ELM_PASSWORD"] = "not-a-real-password"
+os.environ.pop("ELM_ENABLE_ADMIN", None)  # the default contract describes the server without the admin tools
 
 import httpcore
 import pytest

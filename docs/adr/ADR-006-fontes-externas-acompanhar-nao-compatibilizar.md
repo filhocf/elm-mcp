@@ -14,7 +14,7 @@ a análise de um deles ficou desatualizada em dias (o cadu-ia ganhou 16 commits 
 2. **Não compatibilizar.** O elm-mcp segue o próprio desenho (ADR-003: core genérico, perfil por instalação). Olhamos para
    jandaia e cadu-ia como eles olham para o DAIA: trocamos ideias e seguimos o nosso caminho. Não adotamos o formato de
    perfil, os nomes de tools nem o ritmo de release de nenhum deles.
-3. **Reuso de código de terceiros** só com autorização do autor e licença clara (ver o caso da contribuição da Susane, em espera).
+3. **Reuso de código de terceiros** só com autorização do autor e licença clara (caso da contribuição da Susane Schmidt: autorizada por ela em 22/dez/2026; `log_time`, modo só leitura e administração de processo reimplementados na 0.8.0 e na 0.9.0).
    Ideias, fluxos documentados e evidência de comportamento do servidor podem ser usados, reescritos.
 
 ## Consequências

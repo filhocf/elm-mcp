@@ -1,0 +1,419 @@
+{
+  "tools": [
+    {
+      "name": "add_team_member",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "team",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "user",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "roles",
+          "type": "array[string]|null",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "assign_team_to_category",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "category",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "team",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "create_category",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "team",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "parent_category",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "description",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "create_iteration",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "start_date",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "end_date",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "parent",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "timeline",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "identifier",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "iteration_type",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "create_release",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "description",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "release_date",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "create_team_area",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "parent_team",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "description",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "remove_team_member",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "team",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "user",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "rename_team_area",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "team",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "new_name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "set_member_roles",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "team",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "user",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "roles",
+          "type": "array[string]",
+          "required": true
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "update_iteration",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "iteration",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "start_date",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "end_date",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "parent",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "archived",
+          "type": "boolean|null",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "iteration_type",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    },
+    {
+      "name": "update_release",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "project",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "release",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "description",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "release_date",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "archived",
+          "type": "boolean|null",
+          "required": false,
+          "default": null
+        },
+        {
+          "name": "dry_run",
+          "type": "boolean",
+          "required": false,
+          "default": true
+        }
+      ]
+    }
+  ]
+}

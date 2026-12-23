@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "elm-mcp"
-version = "0.8.0"
+version = "0.9.0"
 description = "MCP server for IBM Engineering Lifecycle Management (ELM) via OSLC REST API"
 readme = "README.md"
 license = "MIT"
@@ -51,6 +51,9 @@ elm-mcp = "elm_mcp.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/elm_mcp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "elm_mcp/skills"
 
 [tool.ruff]
 target-version = "py310"
