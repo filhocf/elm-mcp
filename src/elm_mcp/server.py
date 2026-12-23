@@ -31,14 +31,20 @@ def read_only_mode() -> bool:
     return os.environ.get("ELM_READ_ONLY", "").strip().lower() in {"1", "true", "yes"}
 
 
+def admin_mode() -> bool:
+    """True when ELM_ENABLE_ADMIN is 1/true/yes (case-insensitive): the process administration writes are registered."""
+    return os.environ.get("ELM_ENABLE_ADMIN", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _register(
-    func: Callable[..., Awaitable[_T]], read_only: bool, destructive: bool | None = None
+    func: Callable[..., Awaitable[_T]], read_only: bool, destructive: bool | None = None, admin: bool = False
 ) -> Callable[..., Awaitable[_T]]:
     """Register an async MCP tool, translating domain errors into ToolError.
 
     ``read_only`` is published as the MCP ``readOnlyHint`` annotation (part of the versioned
     contract in tests/contract/tools.snapshot.json). ``destructive`` is the ``destructiveHint`` (only
-    meaningful for a write tool; None leaves it unset).
+    meaningful for a write tool; None leaves it unset). ``admin`` marks a process administration write
+    (SPEC-process-admin): registered only with ELM_ENABLE_ADMIN, and never in ELM_READ_ONLY.
 
     OSLC/discovery failures surface from oslc.py as ValueError/RuntimeError
     (e.g. "Project not found", "No query capability found"). Without this wrap
@@ -59,6 +65,8 @@ def _register(
 
     if not read_only and read_only_mode():
         return wrapper  # ELM_READ_ONLY: the tool is never exposed to the client
+    if admin and not admin_mode():
+        return wrapper  # process administration is opt-in (ELM_ENABLE_ADMIN)
     annotations = ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive)
     return mcp.tool(annotations=annotations)(wrapper)
 
@@ -79,6 +87,24 @@ def local_write_tool(func: Callable[..., Awaitable[_T]]) -> Callable[..., Awaita
     It is NOT read only (clients must ask before running it) and is flagged destructive (it can overwrite).
     """
     return _register(func, read_only=False, destructive=True)
+
+
+_ADMIN_NOTE = (
+    "Changes the process configuration of the whole team: it affects every member of the project area. "
+    'dry_run=True (default) reads and validates everything and returns {"dry_run": true, "would_write", '
+    '"warning"} without writing; pass dry_run=False to write. The write is sent once and read back (verified). '
+    "Permissions are checked by the server."
+)
+
+
+def admin_tool(destructive: bool) -> Callable[[Callable[..., Awaitable[_T]]], Callable[..., Awaitable[_T]]]:
+    """Register a process administration WRITE tool: only with ELM_ENABLE_ADMIN (and not ELM_READ_ONLY)."""
+
+    def decorator(func: Callable[..., Awaitable[_T]]) -> Callable[..., Awaitable[_T]]:
+        func.__doc__ = f"{(func.__doc__ or '').rstrip()}\n\n    {_ADMIN_NOTE}\n"  # before registration
+        return _register(func, read_only=False, destructive=destructive, admin=True)
+
+    return decorator
 
 
 @read_tool
