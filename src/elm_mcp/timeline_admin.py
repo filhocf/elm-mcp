@@ -16,7 +16,7 @@ sent once (never resent) and is read back (``verified``). Permissions are the se
 
 import json
 import re
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timezone
 from urllib.parse import urlencode
 
 import httpx
@@ -137,7 +137,7 @@ def _instant(value: str, what: str) -> str:
                 moment = moment.astimezone()
     except ValueError:
         raise ValueError(f"Invalid {what} '{value}': use YYYY-MM-DD or an ISO 8601 date-time with offset.") from None
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _check_order(start: str | None, end: str | None) -> None:
@@ -573,12 +573,14 @@ async def _releases(client: httpx.AsyncClient, pa_id: str) -> list[dict]:
 def _release_date(ms) -> str | None:
     if not isinstance(ms, int | float) or ms <= 0:
         return None
-    return datetime.fromtimestamp(ms / 1000, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _release_ms(value: str) -> int:
     return int(
-        datetime.strptime(_instant(value, "release_date"), "%Y-%m-%dT%H:%M:%S.000Z").replace(tzinfo=UTC).timestamp()
+        datetime.strptime(_instant(value, "release_date"), "%Y-%m-%dT%H:%M:%S.000Z")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
         * 1000
     )
 
