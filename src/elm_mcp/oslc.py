@@ -1,5 +1,6 @@
 """OSLC service discovery and query builder for IBM ELM."""
 
+import asyncio
 import html as _html
 import io
 import logging
@@ -763,52 +764,76 @@ async def get_resource(uri: str) -> dict:
     return resp.json()
 
 
-async def _find_current_iteration(project_url: str) -> str | None:
-    """Discover the current iteration (plannedFor) for a CCM project area.
+_ITERATION_MAX_PAGES = 100
+_ITERATION_DETAIL_CONCURRENCY = 8
 
-    Finds the iteration whose date range contains today. Falls back to last iteration with dates.
+
+async def project_iterations(project_url: str) -> list[dict]:
+    """The iterations of ONE project area, as ``{"uri", "detail"}`` (detail = the iteration JSON).
+
+    The server ignores ``?projectArea=`` on the iterations feed: it answers with the iterations of every
+    project area, a page at a time (``oslc:nextPage``). This follows the pages (at most 100, stopping on
+    a repeated URL) and keeps the iterations whose ``rtc_cm:projectArea`` is the requested area; an
+    iteration that does not say its area is dropped, since planning an item on another area's iteration
+    is refused by the server (HTTP 500). Cached per project area (the walk reads one document per
+    iteration of the whole server).
+    """
+    project_area_id = _project_area_id(project_url)
+
+    async def load() -> list[dict]:
+        client = await get_client()
+        headers = {"Accept": "application/json", "OSLC-Core-Version": "2.0"}
+        url: str | None = f"{settings.elm_url}/ccm/oslc/iterations?projectArea={project_area_id}"
+        uris: list[str] = []
+        seen_pages: set[str] = set()
+        while url and url not in seen_pages and len(seen_pages) < _ITERATION_MAX_PAGES:
+            seen_pages.add(url)
+            page = (await fetch(client, "GET", assert_same_origin(url), "list_iterations", headers=headers)).json()
+            uris += [m["rdf:resource"] for m in _page_members(page) if isinstance(m, dict) and m.get("rdf:resource")]
+            url = _next_page_url(page)
+        gate = asyncio.Semaphore(_ITERATION_DETAIL_CONCURRENCY)
+
+        async def read(uri: str) -> dict | None:
+            async with gate:
+                resp = await client.get(assert_same_origin(uri), headers=headers)
+            if resp.status_code != 200:
+                return None
+            detail = resp.json()
+            area = detail.get("rtc_cm:projectArea")
+            area_uri = area.get("rdf:resource") if isinstance(area, dict) else None
+            if not isinstance(area_uri, str) or area_uri.rstrip("/").rsplit("/", 1)[-1] != project_area_id:
+                return None
+            return {"uri": uri, "detail": detail}
+
+        return [item for item in await asyncio.gather(*(read(u) for u in uris)) if item]
+
+    return await cache.get_or_fetch(project_area_id, "iterations", load)
+
+
+async def _find_current_iteration(project_url: str) -> str | None:
+    """Discover the current iteration (plannedFor) among the iterations of the project area.
+
+    Finds the iteration whose date range contains today (only iterations of this area, see
+    ``project_iterations``). Prefers bounded over unbounded, then the most recent start; None if none.
     """
     from datetime import datetime, timezone
 
-    client = await get_client()
-    parts = project_url.split("/contexts/")
-    project_area_id = parts[1].split("/")[0] if len(parts) > 1 else project_url.rstrip("/").split("/")[-1]
-    iterations_url = f"{settings.elm_url}/ccm/oslc/iterations?projectArea={project_area_id}"
     try:
-        resp = await fetch(
-            client,
-            "GET",
-            iterations_url,
-            "find_current_iteration",
-            headers={"Accept": "application/json", "OSLC-Core-Version": "2.0"},
-        )
-        members = resp.json().get("oslc:results", [])
         now = datetime.now(timezone.utc)
         candidates = []  # (uri, start_dt, has_end)
-        for m in members:
-            iter_uri = m.get("rdf:resource")
-            if not iter_uri:
-                continue
-            detail = await client.get(
-                assert_same_origin(iter_uri), headers={"Accept": "application/json", "OSLC-Core-Version": "2.0"}
-            )
-            if detail.status_code != 200:
-                continue
-            d = detail.json()
-            start = d.get("rtc_cm:startDate")
-            end = d.get("rtc_cm:endDate")
+        for item in await project_iterations(project_url):
+            start = item["detail"].get("rtc_cm:startDate")
+            end = item["detail"].get("rtc_cm:endDate")
             if not start:
                 continue
             start_dt = datetime.fromisoformat(start.replace("Z", "+00:00"))
             end_dt = datetime.fromisoformat(end.replace("Z", "+00:00")) if end else None
-            is_current = start_dt <= now and (end_dt is None or now <= end_dt)
-            if is_current:
-                candidates.append((iter_uri, start_dt, end_dt is not None))
+            if start_dt <= now and (end_dt is None or now <= end_dt):
+                candidates.append((item["uri"], start_dt, end_dt is not None))
         if candidates:
             # Prefer: bounded (has end_date) > unbounded, then most recent start
             candidates.sort(key=lambda x: (x[2], x[1]), reverse=True)
             return candidates[0][0]
-        return None
     except Exception as exc:  # noqa: BLE001 — discovery is best-effort, degrade to None
         logger.debug("Iteration discovery failed: %s", exc)
     return None

@@ -314,7 +314,7 @@ def test_admin_contract_snapshot_matches_the_registered_tools():
     env["ELM_ENABLE_ADMIN"] = "1"
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
     actual = [t for t in json.loads(out.stdout.strip().splitlines()[-1])["tools"] if t["name"] in ADMIN_TOOLS]
-    assert expected == {"tools": actual}
+    assert {"tools": [t for t in expected["tools"] if t["name"] in ADMIN_TOOLS]} == {"tools": actual}
 
 
 def test_every_admin_write_defaults_to_dry_run_and_warns_in_its_description():

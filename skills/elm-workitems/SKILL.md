@@ -1,9 +1,9 @@
 ---
 name: elm-workitems
-description: "Search, read, create, update, transition and organize work items in an IBM ELM CCM (RTC / EWM) project area through elm-mcp, including parent/child hierarchy, iterations and workflow state changes. Use when managing tasks/stories, building a backlog hierarchy, assigning owners, planning into iterations, moving items through their workflow, or finding who changed what on an item and when (history)."
+description: "Search, read, create, update, transition and organize work items in an IBM ELM CCM (RTC / EWM) project area through elm-mcp, including parent/child hierarchy, iterations and workflow state changes, and list releases; with ELM_ENABLE_ADMIN=1, also create and change iterations (sprints) and releases. Use when managing tasks/stories, building a backlog hierarchy, assigning owners, planning into iterations, setting up sprints or releases, moving items through their workflow, or finding who changed what on an item and when (history)."
 metadata:
-  version: "0.3.0"
-  keywords: "workitem, work item, ccm, rtc, ewm, task, story, backlog, iteration, plannedfor, transition, state, valid actions, required fields, parent, child, hierarchy, owner, custom fields, comment, link, history, audit, who changed, hours, timesheet, attachment, duplicate, if_exists, profile, elm"
+  version: "0.5.0"
+  keywords: "workitem, work item, ccm, rtc, ewm, task, story, backlog, iteration, sprint, release, deliverable, found in, timeline, plannedfor, transition, state, valid actions, required fields, parent, child, hierarchy, owner, custom fields, comment, link, history, audit, who changed, hours, timesheet, attachment, duplicate, if_exists, profile, elm"
 ---
 
 # ELM Work Items — CCM / RTC / EWM
@@ -17,7 +17,7 @@ iterations, set custom fields, and move them through their workflow. Covers:
 `add_child_workitem`, `transition_workitem`, `list_iterations`, `get_plan_items`,
 `inspect_workitem`, and the collaboration tools `add_comment`, `list_comments`,
 `link_workitems`, `unlink_workitems`, `set_field`, `list_workflow`, `list_teams`, and the read-only hours and
-attachment tools `list_time`, `get_hours`, `list_attachments`, `download_attachment`, and the hours writer `log_time`.
+attachment tools `list_time`, `get_hours`, `list_attachments`, `download_attachment`, and the hours writer `log_time`, plus `list_releases` and, opt-in, `create_iteration`, `update_iteration`, `create_release`, `update_release`.
 Links from a work item to requirements and test artifacts are in the **`elm-traceability`** skill.
 
 Category, iteration and custom `rtc_ext:*` attributes vary per project area and are **not**
@@ -212,6 +212,29 @@ update_workitem(
 transition_workitem(id="100300", action="a27")  # id suffix of a workflow action
 transition_workitem(id="100300", action="start")  # only if a unique action id contains "start"
 ```
+
+## Sprints and releases (planning administration)
+
+`list_releases(project)` lists the releases (the "Found In" values); it is a read and always available.
+Creating or changing iterations and releases changes the planning of the **whole project area**, so
+`create_iteration`, `update_iteration`, `create_release` and `update_release` exist only when the server runs
+with `ELM_ENABLE_ADMIN=1`. If they are missing, the operator did not enable them: say so, do not look for a
+workaround.
+
+1. **Read first.** `list_iterations(project)` (uri, identifier, dates) and `list_releases(project,
+   include_archived=True)`.
+2. **Dry run.** Call without `dry_run` (default `True`) and show the user `would_write` and `warning`.
+3. **Ask.** Only after the user's explicit yes, call again with `dry_run=False`.
+4. **Check** `verified`. `false`: read again before retrying; a write is never resent on its own.
+
+Pitfalls (measured live):
+- No delete: archive with `archived=True` (and `False` restores).
+- `iteration`/`parent` accept the uri from `list_iterations`; a name works only when unique.
+- A move (`update_iteration(parent=...)`) stays in the same timeline; children move with it.
+- `update_iteration(iteration_type=...)` is not read back (the server does not report the type).
+- Dates: `YYYY-MM-DD` is midnight in the server process's local time; pass ISO 8601 with offset to be exact.
+- Permission is the server's: a refusal names the missing permission (e.g. "Modify project area properties").
+- These use internal EWM services (no IBM support): after an upgrade they may fail with the server's message.
 
 ## Notes / Gotchas
 

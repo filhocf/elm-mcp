@@ -24,7 +24,8 @@ src/elm_mcp/
 ├── reports.py        # Report Builder (JRS, /rs) reading: list/describe definitions, run one report via its dataservice (web OAuth on 401, hard deadline)
 ├── process_admin.py  # CCM process administration (opt-in ELM_ENABLE_ADMIN): teams, members, roles (Process REST), categories (internal service); valid actions per item
 ├── qm_write.py       # ETM (QM) writing: create by title, update/link by byte edits of the re-read RDF/XML, delete
-└── server.py         # MCP server with 51 tools by default (29 read-only, 22 write) + 7 opt-in admin tools
+├── timeline_admin.py # CCM planning administration (opt-in ELM_ENABLE_ADMIN): iterations and releases via internal services; list_releases
+└── server.py         # MCP server with 52 tools by default (30 read-only, 22 write) + 11 opt-in admin tools
 
 tests/
 ├── test_auth.py      # Auth flow mocking
