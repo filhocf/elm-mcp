@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
+52 tools by default (30 read-only, 22 not read-only), plus 11 administration tools opt-in with `ELM_ENABLE_ADMIN=1`. Skills ship in the wheel, RM attachments, change history, and process and planning administration.
+
+**Highlights:** `elm-mcp skills install` and `elm-mcp configure` install the skills and the server config; `upload_requirement_attachment` and `list_requirement_attachments` handle files on RM requirements; `get_workitem_history` and `get_requirement_history` show who changed what; `ELM_ENABLE_ADMIN=1` adds team, member, role, category, iteration and release administration (dry run by default); `list_iterations` now returns only the requested project area.
+
+Thanks to Susane Schmidt for the code and the improvement proposals from her mcp-elm project that shaped the time logging, read-only mode and process administration work.
+
 ### Added
 - The seven skills ship inside the wheel (`elm_mcp/skills/`); `elm-mcp skills list` shows them with their versions.
 - `elm-mcp skills install --agent kiro|opencode|hermes [--dest DIR] [--force]` copies the skills into the agent's global skills folder without overwriting a different copy unless `--force`.
