@@ -616,6 +616,17 @@
       ]
     },
     {
+      "name": "list_requirement_attachments",
+      "read_only": true,
+      "parameters": [
+        {
+          "name": "requirement_uri",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
       "name": "list_teams",
       "read_only": true,
       "parameters": [
@@ -1065,6 +1076,28 @@
       "parameters": [
         {
           "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "null|string",
+          "required": false,
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "upload_requirement_attachment",
+      "read_only": false,
+      "parameters": [
+        {
+          "name": "requirement_uri",
           "type": "string",
           "required": true
         },
