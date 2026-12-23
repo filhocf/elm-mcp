@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+- `list_iterations` returns only the iterations of the requested project area (the server ignores `?projectArea=` and lists every area, page by page), and the current iteration that `create_workitem` plans a new item on is chosen among them too (an iteration of another area made the server answer 500). The first call walks the whole server feed and is cached per project area.
+
 ## [0.8.0] - 2026-12-22
 
 46 tools (25 read-only, 21 not read-only). Reports from the Jazz Reporting Service, time logging and a read-only mode.

@@ -335,37 +335,23 @@ async def get_test_results(project: str, test_case: str | None = None) -> dict:
 
 @read_tool
 async def list_iterations(project: str) -> list[dict]:
-    """List iterations (sprints/releases) for an RTC project with title and dates."""
+    """List the iterations (sprints/releases) of an RTC project with title and dates.
+
+    Only iterations of the requested project area are returned (the server also lists those of every
+    other area; they are filtered out). The first call walks the whole server feed and can take a while.
+    """
     project_url = await oslc._resolve_project_url("ccm", project)
-    parts = project_url.split("/contexts/")
-    project_area_id = parts[1].split("/")[0] if len(parts) > 1 else project_url.rstrip("/").split("/")[-1]
-    client = await oslc.get_client()
-    url = f"{settings.elm_url}/ccm/oslc/iterations?projectArea={project_area_id}"
-    resp = await oslc.fetch(
-        client, "GET", url, "list_iterations", headers={"Accept": "application/json", "OSLC-Core-Version": "2.0"}
-    )
-    results = resp.json().get("oslc:results", [])
-    iterations = []
-    for r in results:
-        iter_uri = r.get("rdf:resource")
-        if not iter_uri:
-            continue
-        detail = await client.get(
-            oslc.assert_same_origin(iter_uri), headers={"Accept": "application/json", "OSLC-Core-Version": "2.0"}
-        )
-        if detail.status_code != 200:
-            continue
-        d = detail.json()
-        iterations.append(
-            {
-                "title": d.get("dcterms:title", ""),
-                "identifier": d.get("dcterms:identifier", ""),
-                "start_date": (d.get("rtc_cm:startDate") or "")[:10] or None,
-                "end_date": (d.get("rtc_cm:endDate") or "")[:10] or None,
-                "uri": iter_uri,
-            }
-        )
-    return iterations
+    return [
+        {
+            "title": d.get("dcterms:title", ""),
+            "identifier": d.get("dcterms:identifier", ""),
+            "start_date": (d.get("rtc_cm:startDate") or "")[:10] or None,
+            "end_date": (d.get("rtc_cm:endDate") or "")[:10] or None,
+            "uri": item["uri"],
+        }
+        for item in await oslc.project_iterations(project_url)
+        for d in [item["detail"]]
+    ]
 
 
 @read_tool

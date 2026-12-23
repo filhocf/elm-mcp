@@ -274,16 +274,19 @@ ITERATIONS_JSON = {
 }
 
 ITER_DETAIL_1 = {
+    "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
     "dcterms:title": "Entrega 4",
     "rtc_cm:startDate": "2026-04-01T00:00:00.000Z",
     "rtc_cm:endDate": "2026-04-30T00:00:00.000Z",
 }
 ITER_DETAIL_2 = {
+    "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
     "dcterms:title": "Sprint 2",
     "rtc_cm:startDate": "2026-05-01T00:00:00.000Z",
     "rtc_cm:endDate": "2026-12-31T00:00:00.000Z",
 }
 ITER_DETAIL_3 = {
+    "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
     "dcterms:title": "Entrega 6",
     "rtc_cm:startDate": "2027-01-01T00:00:00.000Z",
     "rtc_cm:endDate": "2027-06-30T00:00:00.000Z",
@@ -523,6 +526,7 @@ async def test_golden_plannedfor_iteration_format():
             200,
             json={
                 "dcterms:title": "Sprint 2",
+                "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
                 "rtc_cm:startDate": "2026-01-01T00:00:00.000Z",
                 "rtc_cm:endDate": "2027-12-31T00:00:00.000Z",
             },
@@ -631,14 +635,20 @@ ITERATIONS_LIST_JSON = {
     ]
 }
 
-ITER1_JSON = {"dcterms:title": "Backlog", "dcterms:identifier": "Backlog"}
+ITER1_JSON = {
+    "dcterms:title": "Backlog",
+    "dcterms:identifier": "Backlog",
+    "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
+}
 ITER2_JSON = {
+    "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
     "dcterms:title": "Sprint 1",
     "dcterms:identifier": "Sprint 1",
     "rtc_cm:startDate": "2026-05-01T00:00:00.000Z",
     "rtc_cm:endDate": "2026-05-15T00:00:00.000Z",
 }
 ITER3_JSON = {
+    "rtc_cm:projectArea": {"rdf:resource": f"{BASE}/ccm/oslc/projectareas/_MWxBEJB7Ee-fe_bes9r78g"},
     "dcterms:title": "Sprint 2",
     "dcterms:identifier": "Sprint 2",
     "rtc_cm:startDate": "2026-05-18T00:00:00.000Z",
