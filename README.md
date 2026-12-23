@@ -45,6 +45,32 @@ Requires Python 3.10 or newer. **uv is optional**: every option below except `uv
 
 Check that it runs: `elm-mcp --help` prints the usage. With no argument (or `serve`) it starts the MCP server on stdio.
 
+### Quick start (3 steps)
+
+```bash
+uvx elm-mcp login                          # 1. store your ELM credentials
+uvx elm-mcp configure --client kiro        # 2. register the server (kiro | opencode | hermes)
+uvx elm-mcp skills install --agent kiro    # 3. install the bundled skills (kiro | opencode | hermes)
+```
+
+Windows PowerShell (native, no WSL; `uv` from <https://docs.astral.sh/uv/>):
+
+```powershell
+uvx elm-mcp login
+uvx elm-mcp configure --client kiro
+uvx elm-mcp skills install --agent kiro
+```
+
+`configure` writes the server block (`uvx elm-mcp`, never a password) to `~/.kiro/settings/mcp.json`,
+`~/.config/opencode/opencode.json` or `~/.hermes/config.yaml` (`$HERMES_HOME` is honoured; `%USERPROFILE%` is the home on
+Windows). It keeps the rest of the file, saves a `.bak-<timestamp>` copy first, and `--dry-run` only prints the diff. An
+existing, different `elm` entry is kept unless you pass `--force`. A `opencode.jsonc` with comments, or a Hermes
+`mcp_servers` written inline, is not edited: the command prints the block to paste. Use `--file PATH` for another file.
+
+`skills install` copies the skills to `~/.kiro/skills/`, `~/.config/opencode/skills/` or `~/.hermes/skills/`
+(`--dest DIR` for another folder). A skill that differs from the installed one is skipped unless `--force`;
+`elm-mcp skills list` shows what the package carries.
+
 ## Configure
 
 One-time credential setup (interactive):
