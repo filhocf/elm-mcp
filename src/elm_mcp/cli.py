@@ -112,6 +112,11 @@ def profile_draft(project: str) -> None:
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "login":
         login()
+    elif len(sys.argv) > 1 and sys.argv[1] in ("skills", "configure"):
+        from . import install
+
+        runner = install.run_skills if sys.argv[1] == "skills" else install.run_configure
+        sys.exit(runner(sys.argv[2:]))
     elif len(sys.argv) > 1 and sys.argv[1] == "profile":
         if len(sys.argv) != 4 or sys.argv[2] != "draft":
             print("Uso: elm-mcp profile draft <project>")
@@ -122,7 +127,9 @@ def main() -> None:
 
         serve()
     else:
-        print("Uso: elm-mcp [login|serve|profile draft <project>]")
+        print(
+            "Uso: elm-mcp [login|serve|profile draft <project>|skills list|skills install --agent X|configure --client X]"
+        )
         sys.exit(1)
 
 

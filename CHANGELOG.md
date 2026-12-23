@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- The six skills ship inside the wheel (`elm_mcp/skills/`); `elm-mcp skills list` shows them with their versions.
+- `elm-mcp skills install --agent kiro|opencode|hermes [--dest DIR] [--force]` copies the skills into the agent's global skills folder without overwriting a different copy unless `--force`.
+- `elm-mcp configure --client kiro|opencode|hermes [--file PATH] [--dry-run] [--force]` adds the `uvx elm-mcp` server (no password) to the client's config, keeping the rest of the file and writing a backup first.
+
 ### Fixed
 - Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.
 
