@@ -18,8 +18,8 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from elm_mcp import server
-from elm_mcp.timeline_admin import _NO_TYPE as NO_TYPE
 from elm_mcp.auth import close_client
+from elm_mcp.timeline_admin import _NO_TYPE as NO_TYPE
 
 from . import f1_fixtures as f
 

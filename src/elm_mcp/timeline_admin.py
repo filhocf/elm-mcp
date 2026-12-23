@@ -254,7 +254,9 @@ async def _current_type(client: httpx.AsyncClient, item_id: str) -> str:
     (NullPointerException) and writes nothing; sending "<None>" would erase a real type. No process read returns the
     type, the Reportable REST does. A failed read refuses: nothing is written."""
     params = {"fields": f"foundation/iteration[itemId={item_id}]/(itemId|iterationType/itemId)"}
-    resp = await client.get(f"{settings.elm_url}{_RPT_FOUNDATION}", params=params, headers={"Accept": "application/xml"})
+    resp = await client.get(
+        f"{settings.elm_url}{_RPT_FOUNDATION}", params=params, headers={"Accept": "application/xml"}
+    )
     found = resp.status_code == 200 and f"<itemId>{item_id}</itemId>" in resp.text
     if not found:
         raise ValueError(
