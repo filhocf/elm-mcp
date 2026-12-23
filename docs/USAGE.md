@@ -38,6 +38,19 @@ other value keeps every tool (the default). The mode is read at startup: restart
 {"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_READ_ONLY": "1"}}}}
 ```
 
+## Planning administration (opt-in)
+
+Creating and changing iterations (sprints) and releases changes the planning of the whole project area. These
+tools exist only when the server starts with `ELM_ENABLE_ADMIN=1` (and never with `ELM_READ_ONLY`):
+
+```json
+{"mcpServers": {"elm": {"command": "elm-mcp", "env": {"ELM_ENABLE_ADMIN": "1"}}}}
+```
+
+Each one shows what it would write (`dry_run=True`, the default); review it, then call again with
+`dry_run=False`. They use internal EWM services (no IBM support). `list_releases` is a read and is always
+there. See `docs/TOOLS.md`.
+
 ## Discovery (before you write)
 
 Writing a requirement or work item needs shape and field values that differ per project area.

@@ -1,6 +1,6 @@
 # Tools reference
 
-The 46 MCP tools exposed today (25 read-only, 21 not read-only: 20 write to the ALM, plus `download_attachment`, which writes a local file). All are async and validated through the `@tool` boundary
+The 47 MCP tools exposed by default (26 read-only, 21 not read-only: 20 write to the ALM, plus `download_attachment`, which writes a local file), plus 4 opt-in planning administration tools (see "Planning administration" below). All are async and validated through the `@tool` boundary
 (invalid input or domain failures surface as `ToolError`). `domain` is one of `rm`, `ccm`, `qm`.
 See `docs/USAGE.md` for query syntax and examples.
 
@@ -22,6 +22,7 @@ See `docs/USAGE.md` for query syntax and examples.
 | `list_comments`     | `(id)` | Comments of a work item (`oslc:discussedBy` -> `oslc:comment`), in thread order: `[{"id", "author", "created", "text", "html"}]`. `html` is the body as the server stores it; `text` is the readable PLAIN TEXT (`<br>` and the ends of block tags `div`, `p`, `li`, `tr`, `h1`-`h6`, `ul`, `ol`, `table` as a newline, other tags removed, entities decoded, trimmed). Never treat `text` as HTML: a literal `<script>` the user wrote comes back decoded in `text`. Links and images lose their `href`/`src` in `text`; `html` keeps them. An item without discussion returns `[]`. |
 | `list_workflow`     | `(project, type, refresh=False)` | Workflow of a work item type (`type` as in `create_workitem`): `{"type", "workflow", "states": [{"id", "title", "group"}], "actions": [...]}`. The action ids are what `transition_workitem` accepts. `refresh=true` ignores the discovery cache. A type whose shape does not expose its workflow is an error. |
 | `get_plan_items`    | `(project, plan=None, item_ids=None)` | Hierarchical view: backlog items with child tasks expanded in one call. Select by `plan` (iteration title substring) or `item_ids`. The result carries `truncated` (true when the backlog query had more than 1000 items). |
+| `list_releases`     | `(project, include_archived=False)` | Releases (deliverables, the values of the work item "Found In" field) of a CCM project area: `[{"id", "name", "description", "release_date", "archived", "sequence"}]` in the editor's order; `release_date` is an ISO 8601 UTC instant or `null`. **Internal EWM service** (`IWorkItemRestService/releases`, a query; no documented API, no IBM support). |
 | `list_teams`        | `(project, include_archived=False, refresh=False)` | Team areas (times) of a CCM project area, from ONE call to the Process REST (`GET {ELM_URL origin}/ccm/process/project-areas/{paId}/team-areas`, `Accept: text/xml`); the `paId` comes from the project's service provider URL. Returns `{"items": [{"name", "id", "uri", "process_uri", "archived"}], "total"}`, sorted by `name` (case-insensitive); archived teams only with `include_archived=true`. `uri` (`{origin}/ccm/oslc/teamareas/{id}`) is the value of `rtc_cm:teamArea`: pass it as `custom_fields={"rtc_cm:teamArea": {"rdf:resource": uri}}` in `create_workitem`; `set_field` sends `value` as a plain string for a field without `allowedValues`, so writing the team with it through `create_workitem(custom_fields=...)` was validated live on 24/nov/2026 (`set_field` was not tried live for it; by reading the code it would send a plain string). `process_uri` is `{origin}/ccm/process/team-areas/{id}` (`process:teamArea`). Blocks without a name or URL, or whose URL is on another origin, are dropped; DTD/entity declarations are refused. Cached like the other discovery calls (`refresh=true` reloads). An HTTP error names the gate; it never returns an empty list as success. |
 | `list_time`         | `(id)` | Time sheet entries of a work item: `{"id", "entries": [{entry_uri, person, date, hours, time_code}], "total_hours"}`. The server keeps time in milliseconds; hours have 2 decimals and null time is 0. `person` is the `dcterms:creator` URI. An item without sheet or entries returns `[]`. |
 | `get_hours`         | `(item_ids=None, plan=None, project=None, group_by="person", max_entries=500, since=None, until=None)` | Hours of work items plus their direct children (the selection of `get_plan_items`; `project` is only needed with `plan`), read from the time sheets with at most 8 requests at a time. `group_by="person"` sums per creator; `"item"` sums per work item with `estimate_hours` and, for an item with `timeSpent` but no entries, uses its `timeSpent` and marks `without_entries`. Returns `groups`, `total_hours`, `items_counted`, `entries_read`, `partial`, `unread_entries`, `items_without_entries`, `errors` (`[{entry_uri, error}]`, left out of the totals) and `truncated`, `period` and `entries_outside_period`. `since`/`until` (inclusive `YYYY-MM-DD`, literal date of each entry, no time zone conversion) restrict the sums to a period: entries read outside it are only counted in `entries_outside_period`, entries without a readable date in `entries_without_date`, and an item's own `timeSpent` is not used; an invalid date or `since` after `until` is refused before any read. `max_entries` goes from 1 to 5000 (above is refused). Cost: 2N+1 GETs for N work items plus one GET per entry read; an entry listed by two items is read and counted once. Above `max_entries` it stops reading and returns the partial result without error; `partial` is also true when an entry failed to read (`errors`). An invalid `group_by` or `max_entries < 1` is refused. |
@@ -99,12 +100,37 @@ without `oslc:message` before reporting (a few direct reads do not yet: see "Dí
 Other statuses are reported as `[http-<status>]` with the server message, if any. Credentials, cookies and
 the `Authorization` header never appear in the message.
 
+## Planning administration (opt-in: `ELM_ENABLE_ADMIN=1`)
+
+Iterations and releases are shared by every member and every plan of the project area. These tools are
+registered only when the server starts with `ELM_ENABLE_ADMIN=1` (`true`/`yes`), and never with
+`ELM_READ_ONLY`. Each one defaults to `dry_run=True` (reads and validates, returns
+`{"dry_run": true, "would_write", "warning"}`, writes nothing); `dry_run=False` sends the write once (never
+resent) and reads it back (`verified`). Permissions are the server's decision. There is **no documented write
+API**: the Process REST timelines and iterations only read (POST/PUT answer 405), so the writes use the internal
+services of the web UI (no IBM support, may change between versions). The contract of these tools is frozen in
+`tests/contract/tools.admin.snapshot.json`.
+
+`iteration` and `parent` take the item id, the uri from `list_iterations` (its last segment is the item id), the
+identifier or a unique name. Dates are `YYYY-MM-DD` (midnight, local time of the server process) or ISO 8601
+with offset; they are stored and returned as UTC instants.
+
+| Tool | Signature | Description |
+|------|-----------|-------------|
+| `create_iteration` | `(project, name, start_date=None, end_date=None, parent=None, timeline=None, identifier=None, iteration_type=None, dry_run=True)` | Creates an iteration at the top of `timeline` (default: the project timeline) or under `parent`. `identifier` defaults to the name and must be unique among the siblings (the name too). **Internal service** `IProcessWebUIService/projectArea` (the project area editor's save): the project area visibility flags, process provider and locale are read fresh and sent back unchanged; if the read lacks any of them the tool refuses (an incomplete save resets the project area configuration). |
+| `update_iteration` | `(project, iteration, name=None, start_date=None, end_date=None, parent=None, archived=None, iteration_type=None, dry_run=True)` | Changes name, dates, archived or type (None keeps a value; the identifier never changes). `parent` moves it, with its children, under another iteration of the same timeline, or to the top when it is the timeline; the save carries the old parent (without the child), the new parent (with it) and the child. The type is not reported by the server, so it is sent only when `iteration_type` is given and is not read back. Same internal service. |
+| `create_release` | `(project, name, description=None, release_date=None, dry_run=True)` | Creates a release; names are unique in the project area (archived ones included). **Internal service** `IWorkItemRestService/releases`, one release per save. |
+| `update_release` | `(project, release, name=None, description=None, release_date=None, archived=None, dry_run=True)` | Changes a release (`release` = id or name); the rest of it goes back as read. Same internal service. |
+
+There is no delete: archive with `archived=True`.
+
 ## Notes
 
 - **Discover before you write.** `create_requirement`/`create_workitem` need shape and field values
   that vary per project area. Use `list_types` → `list_fields` (and `list_folders` for RM, or
   `inspect_workitem` to copy a real item's values) first. Nothing about a specific organization is
   baked into the package (see `docs/ARCHITECTURE.md`, core vs adaptation).
+- `ELM_ENABLE_ADMIN` (`1`/`true`/`yes`) adds the 4 planning administration tools; ignored when `ELM_READ_ONLY` is on.
 - `ELM_READ_ONLY` (`1`/`true`/`yes`) removes every tool that is not read only (including `download_attachment`) from the server's tool list; the table above describes the default.
 - `ELM_UPLOAD_DIR` (unset: `upload_attachment` is refused) is the only folder files may be uploaded from; `ELM_MAX_UPLOAD_MB` (default 10) caps one upload.
 - `ELM_MAX_DOWNLOAD_MB` (default 50) caps `download_attachment`. `ELM_DOWNLOAD_DIR` (optional) confines its `dest` to one root. `ELM_DOWNLOAD_TIMEOUT` (seconds, default 300) is its global deadline.

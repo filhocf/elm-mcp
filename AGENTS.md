@@ -22,7 +22,8 @@ src/elm_mcp/
 ├── markdown_xhtml.py # Markdown subset to XHTML for the RM primaryText (own converter, all text escaped, http/https/mailto only)
 ├── reports.py        # Report Builder (JRS, /rs) reading: list/describe definitions, run one report via its dataservice (web OAuth on 401, hard deadline)
 ├── qm_write.py       # ETM (QM) writing: create by title, update/link by byte edits of the re-read RDF/XML, delete
-└── server.py         # MCP server with 46 tools (25 read-only, 21 write)
+├── timeline_admin.py # CCM planning administration (opt-in ELM_ENABLE_ADMIN): iterations and releases via internal services; list_releases
+└── server.py         # MCP server with 47 tools by default (26 read-only, 21 write) + 4 opt-in admin tools
 
 tests/
 ├── test_auth.py      # Auth flow mocking

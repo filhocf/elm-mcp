@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports
+from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports, timeline_admin
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -1204,6 +1204,127 @@ async def run_report(id: str, limit: int = 100, timeout: float = 300) -> dict:
     a private report of another user is refused by the server.
     """
     return await reports.run_report(id, limit, timeout)
+
+
+# ---------------------------------------------------------------------------------------------
+# Planning administration (SPEC-iteracoes-liberacoes). The write tools exist only with ELM_ENABLE_ADMIN=1.
+# ---------------------------------------------------------------------------------------------
+@read_tool
+async def list_releases(project: str, include_archived: bool = False) -> list[dict]:
+    """List the releases (deliverables) of a CCM project area, the values of the work item "Found In" field.
+
+    Args:
+        project: project area name
+        include_archived: also list archived releases
+
+    Returns [{"id", "name", "description", "release_date", "archived", "sequence"}], in the order of the project
+    area editor; release_date is an ISO 8601 UTC instant or null. Uses an internal EWM service (a query, nothing is
+    written; no IBM support, may change between versions).
+    """
+    return await timeline_admin.list_releases(project, include_archived)
+
+
+@admin_tool(destructive=False)
+async def create_iteration(
+    project: str,
+    name: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    parent: str | None = None,
+    timeline: str | None = None,
+    identifier: str | None = None,
+    iteration_type: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Create an iteration (sprint, release iteration) in a timeline of a CCM project area.
+
+    Args:
+        project: project area name
+        name: display name, without '/'
+        start_date, end_date: YYYY-MM-DD (midnight, local time of the server process) or ISO 8601 with offset
+        parent: parent iteration (item id, uri from list_iterations, identifier or unique name); default: the top
+            of the timeline
+        timeline: timeline id or name (default: the project timeline); must match the parent's when both are given
+        identifier: iteration id, unique among its siblings (default: the name)
+        iteration_type: id or label of an iteration type of the process (default: none)
+
+    Uses an internal EWM service: it saves the project area, whose visibility and process are read fresh and sent
+    back unchanged. Returns (dry_run=False) {"created", "verified", "id", "identifier", "name", "start_date",
+    "end_date", "archived", "parent", "timeline", "uri", "warning"}.
+    """
+    return await timeline_admin.create_iteration(
+        project, name, start_date, end_date, parent, timeline, identifier, iteration_type, dry_run
+    )
+
+
+@admin_tool(destructive=True)
+async def update_iteration(
+    project: str,
+    iteration: str,
+    name: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    parent: str | None = None,
+    archived: bool | None = None,
+    iteration_type: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Change an iteration: name, dates, parent (move inside its timeline), archived, iteration type.
+
+    Args:
+        project: project area name
+        iteration: item id, uri from list_iterations, identifier or unique name
+        parent: new parent iteration, or the timeline id/name to move it to the top; children move with it
+        archived: True archives (the iteration stays, hidden from plans), False restores
+        iteration_type: id or label of an iteration type; not read back (the server does not report it)
+
+    None keeps a value. The identifier never changes. Uses an internal EWM service (see create_iteration).
+    Returns (dry_run=False) {"updated", "verified", ...same fields as create_iteration..., "warning"}.
+    """
+    return await timeline_admin.update_iteration(
+        project, iteration, name, start_date, end_date, parent, archived, iteration_type, dry_run
+    )
+
+
+@admin_tool(destructive=False)
+async def create_release(
+    project: str, name: str, description: str | None = None, release_date: str | None = None, dry_run: bool = True
+) -> dict:
+    """Create a release (deliverable) in a CCM project area; names are kept unique (archived ones included).
+
+    Args:
+        project: project area name
+        name: release name, without '/'
+        description: optional description
+        release_date: YYYY-MM-DD or ISO 8601 with offset (optional)
+
+    Uses an internal EWM service (no IBM support, may change). Returns (dry_run=False) {"created", "verified",
+    "id", "name", "description", "release_date", "archived", "sequence", "warning"}.
+    """
+    return await timeline_admin.create_release(project, name, description, release_date, dry_run)
+
+
+@admin_tool(destructive=True)
+async def update_release(
+    project: str,
+    release: str,
+    name: str | None = None,
+    description: str | None = None,
+    release_date: str | None = None,
+    archived: bool | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Change a release: name, description, release date or archived (None keeps a value).
+
+    Args:
+        project: project area name
+        release: release id or name (list_releases)
+        archived: True archives (the release stays on the items that use it), False restores
+
+    Uses an internal EWM service (no IBM support, may change). Returns (dry_run=False) {"updated", "verified",
+    "id", "name", "description", "release_date", "archived", "sequence", "warning"}.
+    """
+    return await timeline_admin.update_release(project, release, name, description, release_date, archived, dry_run)
 
 
 def main():

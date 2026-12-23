@@ -54,7 +54,7 @@ async def test_snapshot_marks_download_attachment_as_a_write_tool():
     snap = json.loads((Path(__file__).parent / "contract" / "tools.snapshot.json").read_text(encoding="utf-8"))
     by_name = {t["name"]: t for t in snap["tools"]}
     assert by_name["download_attachment"]["read_only"] is False
-    assert sum(t["read_only"] for t in snap["tools"]) == 25  # 22 + list_reports, get_report, run_report
+    assert sum(t["read_only"] for t in snap["tools"]) == 26  # 22 + list_reports, get_report, run_report, list_releases
     assert (
         sum(not t["read_only"] for t in snap["tools"]) == 21
     )  # 14 + the 5 QM write tools of W6 + upload_attachment (#97) + log_time (SPEC-log-time)
