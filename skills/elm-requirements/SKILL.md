@@ -1,9 +1,9 @@
 ---
 name: elm-requirements
-description: Search, read, create and update requirements in an IBM ELM RM (DOORS Next) project area through elm-mcp. Use when you need to find existing requirements, read one by URI, or author/revise a requirement with HTML content filed under the right folder and shape.
+description: "Search, read, create and update requirements in an IBM ELM RM (DOORS Next) project area through elm-mcp. Use when you need to find existing requirements, read one by URI, author/revise a requirement with HTML content filed under the right folder and shape, or find who changed a requirement and when (history)."
 metadata:
-  version: "0.2.0"
-  keywords: "requirement, requirements, rm, doors, doors next, create, update, search, oslc, primarytext, xhtml, folder, instanceshape, elm"
+  version: "0.3.0"
+  keywords: "requirement, requirements, rm, doors, doors next, create, update, search, history, audit, revision, oslc, primarytext, xhtml, folder, instanceshape, elm"
 ---
 
 # ELM Requirements — RM / DOORS Next
@@ -41,6 +41,13 @@ Neither is hardcoded — you discover them first. See the
    (see `docs/USAGE.md`). It returns `{"items": [...], "truncated": bool}` plus `total` (when the server reports it) and `configuration` (the stream used, when known); `truncated=true` means there are more items than `limit`.
 2. **Read one.** `get_requirement(uri)` fetches a single requirement by its OSLC URI (the
    URI comes from a search result or is already known).
+
+**History.** `get_requirement_history(uri, limit=50)` -> `{"uri", "id", "title", "type", "changes":
+[{"date", "author", "field", "action", "from", "to", "rich_text"?}], "truncated"}`, newest first, one row per
+changed attribute (`action` is `added`, `modified` or `removed`). For rich text (the main text) the server gives only
+revision ids: `from`/`to` are those ids and `rich_text` is `true`. The CONTENT of an old revision is not available
+through a documented endpoint, so there is no tool for it. Module artifacts can time out on the server; the tool
+reports that as an error. Read only.
 
 ### Create (discover first)
 

@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- `get_workitem_history(id, limit=50)` lists who changed what and when on a work item (field, from, to, date, author), newest first, and `get_requirement_history(uri, limit=50)` does the same for a DOORS Next requirement. Both are read only. The content of an old requirement revision is not read: the server has no documented endpoint for it.
+
 ### Fixed
 - Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.
 

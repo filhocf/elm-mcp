@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports
+from . import attachments, cache, history, hours, hours_write, oslc, profile, qm, qm_write, reports
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -1149,6 +1149,39 @@ async def list_teams(project: str, include_archived: bool = False, refresh: bool
     is NOT validated live yet (pending live acceptance).
     """
     return await oslc.list_teams(project, include_archived, refresh)
+
+
+@read_tool
+async def get_workitem_history(id: str, limit: int = 50) -> dict:
+    """Who changed what and when on a work item: field changes between saved versions, newest first.
+
+    Args:
+        id: work item ID
+        limit: Maximum changes returned (1 to 500, default 50)
+
+    Returns {"id", "versions", "changes": [{"date", "author", "field", "from", "to"}], "truncated"}. `field` is one of
+    summary, description, state, owner, type, priority, severity, planned_for, filed_against, due_date, tags;
+    from/to are text (null when empty, long text cut at 500 characters). The first version is the creation,
+    not a change. One read of the Reportable API; `truncated` true means older changes were left out.
+    """
+    return await history.get_workitem_history(id, limit)
+
+
+@read_tool
+async def get_requirement_history(uri: str, limit: int = 50) -> dict:
+    """Who changed what and when on a requirement (DOORS Next), newest first.
+
+    Args:
+        uri: Requirement URI (from search_requirements); a ?revision= suffix is ignored
+        limit: Maximum changes returned (1 to 500, default 50)
+
+    Returns {"uri", "id", "title", "type", "changes": [{"date", "author", "field", "action", "from", "to",
+    "rich_text"?}], "truncated"}. `action` is added/modified/removed. For rich text attributes (such as the
+    main text) the server gives only revision ids: from/to are those ids and `rich_text` is true; the content
+    of an old revision is not available through a documented endpoint. Module artifacts may time out on
+    the server, which is reported as an error.
+    """
+    return await history.get_requirement_history(uri, limit)
 
 
 @read_tool
