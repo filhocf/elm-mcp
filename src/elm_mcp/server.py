@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports
+from . import attachments, cache, hours, hours_write, oslc, process_admin, profile, qm, qm_write, reports
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -31,14 +31,20 @@ def read_only_mode() -> bool:
     return os.environ.get("ELM_READ_ONLY", "").strip().lower() in {"1", "true", "yes"}
 
 
+def admin_mode() -> bool:
+    """True when ELM_ENABLE_ADMIN is 1/true/yes (case-insensitive): the process administration writes are registered."""
+    return os.environ.get("ELM_ENABLE_ADMIN", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _register(
-    func: Callable[..., Awaitable[_T]], read_only: bool, destructive: bool | None = None
+    func: Callable[..., Awaitable[_T]], read_only: bool, destructive: bool | None = None, admin: bool = False
 ) -> Callable[..., Awaitable[_T]]:
     """Register an async MCP tool, translating domain errors into ToolError.
 
     ``read_only`` is published as the MCP ``readOnlyHint`` annotation (part of the versioned
     contract in tests/contract/tools.snapshot.json). ``destructive`` is the ``destructiveHint`` (only
-    meaningful for a write tool; None leaves it unset).
+    meaningful for a write tool; None leaves it unset). ``admin`` marks a process administration write
+    (SPEC-process-admin): registered only with ELM_ENABLE_ADMIN, and never in ELM_READ_ONLY.
 
     OSLC/discovery failures surface from oslc.py as ValueError/RuntimeError
     (e.g. "Project not found", "No query capability found"). Without this wrap
@@ -59,6 +65,8 @@ def _register(
 
     if not read_only and read_only_mode():
         return wrapper  # ELM_READ_ONLY: the tool is never exposed to the client
+    if admin and not admin_mode():
+        return wrapper  # process administration is opt-in (ELM_ENABLE_ADMIN)
     annotations = ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive)
     return mcp.tool(annotations=annotations)(wrapper)
 
@@ -79,6 +87,24 @@ def local_write_tool(func: Callable[..., Awaitable[_T]]) -> Callable[..., Awaita
     It is NOT read only (clients must ask before running it) and is flagged destructive (it can overwrite).
     """
     return _register(func, read_only=False, destructive=True)
+
+
+_ADMIN_NOTE = (
+    "Changes the process configuration of the whole team: it affects every member of the project area. "
+    'dry_run=True (default) reads and validates everything and returns {"dry_run": true, "would_write", '
+    '"warning"} without writing; pass dry_run=False to write. The write is sent once and read back (verified). '
+    "Permissions are checked by the server."
+)
+
+
+def admin_tool(destructive: bool) -> Callable[[Callable[..., Awaitable[_T]]], Callable[..., Awaitable[_T]]]:
+    """Register a process administration WRITE tool: only with ELM_ENABLE_ADMIN (and not ELM_READ_ONLY)."""
+
+    def decorator(func: Callable[..., Awaitable[_T]]) -> Callable[..., Awaitable[_T]]:
+        func.__doc__ = f"{(func.__doc__ or '').rstrip()}\n\n    {_ADMIN_NOTE}\n"  # before registration
+        return _register(func, read_only=False, destructive=destructive, admin=True)
+
+    return decorator
 
 
 @read_tool
@@ -1192,6 +1218,131 @@ async def run_report(id: str, limit: int = 100, timeout: float = 300) -> dict:
     a private report of another user is refused by the server.
     """
     return await reports.run_report(id, limit, timeout)
+
+
+# ---------------------------------------------------------------------------------------------
+# Process administration (SPEC-process-admin). The write tools exist only with ELM_ENABLE_ADMIN=1.
+# ---------------------------------------------------------------------------------------------
+@read_tool
+async def list_workitem_actions(id: str) -> dict:
+    """List the workflow actions valid for ONE work item in its current state, with their required fields.
+
+    Unlike list_workflow (every action of the type), this asks the server which actions apply now.
+    Args:
+        id: numeric work item ID
+
+    Returns {"id", "state": {"id", "title"}, "required_fields": [...], "actions": [{"id", "title",
+    "required_fields": [...]}]}. required_fields are attribute ids as the server reports them (for an action: the
+    ones required to run it). The action ids are accepted by transition_workitem. Uses an internal EWM service
+    (a query, nothing is written; no IBM support, may change between versions).
+    """
+    return await process_admin.list_workitem_actions(id)
+
+
+@admin_tool(destructive=False)
+async def create_team_area(
+    project: str, name: str, parent_team: str | None = None, description: str | None = None, dry_run: bool = True
+) -> dict:
+    """Create a team area in a CCM project area, under the project area or under parent_team (Process REST).
+
+    Args:
+        project: project area name
+        name: team name; refused when empty, with '/', or used by another team of the project area
+        parent_team: name or id of an active team (default: the project area itself)
+        description: optional description
+        dry_run: True (default) only shows what would be written
+
+    Returns (dry_run=False) {"created", "verified", "id", "name", "uri", "process_uri", "warning"}.
+    """
+    return await process_admin.create_team_area(project, name, parent_team, description, dry_run)
+
+
+@admin_tool(destructive=True)
+async def rename_team_area(project: str, team: str, new_name: str, dry_run: bool = True) -> dict:
+    """Rename a team area, keeping its summary and description (Process REST).
+
+    Args:
+        project: project area name
+        team: name or id of an active team
+        new_name: refused when empty, with '/', equal to the current name or used by another team
+
+    Returns (dry_run=False) {"renamed", "verified", "id", "old_name", "name", "warning"}.
+    """
+    return await process_admin.rename_team_area(project, team, new_name, dry_run)
+
+
+@admin_tool(destructive=False)
+async def add_team_member(
+    project: str, team: str, user: str, roles: list[str] | None = None, dry_run: bool = True
+) -> dict:
+    """Add a user to a team area with the given process roles (Process REST).
+
+    Args:
+        project: project area name
+        team: name or id of an active team
+        user: user id (last segment of /jts/users/<id>); must exist and not be a member yet
+        roles: role ids or labels of the team's process (see the refusal message for the list); none = only the
+            process's implicit role
+
+    Returns (dry_run=False) {"added", "verified", "team", "user", "roles", "warning"}.
+    """
+    return await process_admin.add_team_member(project, team, user, roles, dry_run)
+
+
+@admin_tool(destructive=True)
+async def set_member_roles(project: str, team: str, user: str, roles: list[str], dry_run: bool = True) -> dict:
+    """Make the roles of a team member exactly ``roles``: adds the missing ones, removes the others (Process REST).
+
+    Roles the user holds in a parent area (e.g. the project area) are inherited: they stay and are reported in
+    "inherited". Returns (dry_run=False) {"changed", "verified", "roles", "added", "removed", "inherited",
+    "warning"}; dry_run shows "add" and "remove".
+    """
+    return await process_admin.set_member_roles(project, team, user, roles, dry_run)
+
+
+@admin_tool(destructive=True)
+async def remove_team_member(project: str, team: str, user: str, dry_run: bool = True) -> dict:
+    """Remove a user from a team area (Process REST). The dry run warns when it is the signed-in user.
+
+    Observed: if the user is added again later, roles held before may come back.
+    Returns (dry_run=False) {"removed", "verified", "team", "user", "warning"}.
+    """
+    return await process_admin.remove_team_member(project, team, user, dry_run)
+
+
+@admin_tool(destructive=False)
+async def create_category(
+    project: str,
+    name: str,
+    team: str,
+    parent_category: str | None = None,
+    description: str | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Create a work item category (Filed Against) associated with a team, which is also its default team.
+
+    Args:
+        project: project area name
+        name: category name, without '/'
+        team: name or id of an active team
+        parent_category: path ("/Root/Parent/" or without the root), id or unique name; default: the root
+            category (required when the project area has more than one root)
+
+    Uses an internal EWM service (no IBM support, may change between versions).
+    Returns (dry_run=False) {"created", "verified", "category", "id", "team", "warning"}.
+    """
+    return await process_admin.create_category(project, name, team, parent_category, description, dry_run)
+
+
+@admin_tool(destructive=True)
+async def assign_team_to_category(project: str, category: str, team: str, dry_run: bool = True) -> dict:
+    """Associate a team with an existing work item category.
+
+    A category keeps ONE team per development line: the team of the same line is REPLACED (the dry run lists
+    "teams_leaving"); teams of other lines stay. Uses an internal EWM service (no IBM support, may change).
+    Returns (dry_run=False) {"assigned", "verified", "category", "team", "teams_leaving", "warning"}.
+    """
+    return await process_admin.assign_team_to_category(project, category, team, dry_run)
 
 
 def main():

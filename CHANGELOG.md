@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- `list_workitem_actions(id)` (read only) lists the workflow actions valid for one work item in its current state, each with the fields the server requires to run it. It uses an internal EWM service (a query, nothing is written).
+- Process administration, opt-in with `ELM_ENABLE_ADMIN=1` (never registered with `ELM_READ_ONLY`): `create_team_area`, `rename_team_area`, `add_team_member`, `set_member_roles`, `remove_team_member` (Process REST) and `create_category`, `assign_team_to_category` (internal EWM service). They change the whole team's configuration, default to `dry_run=True`, send each write once and read it back. Their contract is in `tests/contract/tools.admin.snapshot.json`.
+- Skill `elm-admin` (`skills/elm-admin/SKILL.md`): when and how to use the process administration tools.
+
 ### Fixed
 - Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.
 
