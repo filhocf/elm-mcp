@@ -18,6 +18,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from elm_mcp import server
+from elm_mcp.timeline_admin import _NO_TYPE as NO_TYPE
 from elm_mcp.auth import close_client
 
 from . import f1_fixtures as f
@@ -88,6 +89,8 @@ class PlanningAlm:
                 "creationDate": 1800000000000,
             },
         ]
+        self.types = {"_I2": "_TYSPRINT"}  # itemId -> iteration type; the others have none
+        self.rpt_status = 200
         self.saves: list[dict] = []
         self.save_response = None
         self.release_response = None
@@ -106,6 +109,7 @@ class PlanningAlm:
             )
         )
         router.post(f"{PROC}/projectArea").mock(side_effect=self._save)
+        router.get(f"{BASE}/ccm/rpt/repository/foundation").mock(side_effect=self._rpt)
         router.get(f"{WI}/releases").mock(side_effect=self._rel_list)
         router.post(f"{WI}/releases").mock(side_effect=self._rel_post)
 
@@ -140,6 +144,15 @@ class PlanningAlm:
         assert request.url.params["uuid"] == TL
         return httpx.Response(200, json=_soap(self._tree(TL), "values"))
 
+    def _rpt(self, request):
+        """Reportable REST: the only read that returns an iteration's type (empty element when it has none)."""
+        item = request.url.params["fields"].split("itemId=")[1].split("]")[0]
+        if self.rpt_status != 200 or item not in self.its:
+            return httpx.Response(self.rpt_status if self.rpt_status != 200 else 200, text="<foundation/>")
+        tipo = f"<itemId>{self.types[item]}</itemId>" if item in self.types else ""
+        xml = f"<foundation><iteration><itemId>{item}</itemId><iterationType>{tipo}</iterationType></iteration></foundation>"
+        return httpx.Response(200, text=xml)
+
     def _save(self, request):
         assert request.headers.get("x-jazz-csrf-prevent") == "sess-1"
         form = parse_qs(request.content.decode(), keep_blank_values=True)
@@ -148,6 +161,9 @@ class PlanningAlm:
             return self.save_response
         if form["stateId"] != [self.pa["stateId"]]:
             return httpx.Response(409, json={"errorMessage": "CRJAZ6057E stale", "errorCode": 409})
+        for raw in form.get("jsonIterations", []):
+            if "iterationTypeItemId" not in json.loads(raw):  # measured on the live server: 500, nothing written
+                return httpx.Response(500, json={"errorClass": "java.lang.NullPointerException", "errorCode": 500})
         for raw in form.get("jsonIterations", []):
             obj = json.loads(raw)
             if obj["itemId"] == "new0":
@@ -367,7 +383,7 @@ async def test_update_iteration_renames_and_moves_dates_and_reads_back(alm, w2_r
     (obj,) = _objects(alm.saves[0])
     assert obj["itemId"] == "_I2" and obj["stateId"] == "_I2S" and obj["parentItemId"] == "_I1"
     assert obj["startDate"] == "2027-01-04T03:00:00.000Z"  # kept
-    assert "iterationTypeItemId" not in obj  # not asked: the tool does not touch the type
+    assert obj["iterationTypeItemId"] == "_TYSPRINT"  # not asked: sent back as it is (without it the server 500s)
     assert result["verified"] is True and result["name"] == "Sprint 1b"
 
 
@@ -487,3 +503,16 @@ async def test_release_save_failure_is_an_error(alm, w2_router):
     alm.release_response = httpx.Response(400, json={"errorMessage": "CRJAZ6053E permission", "errorCode": 400})
     with pytest.raises(ToolError, match="CRJAZ6053E"):
         await server.create_release(PROJECT, "2.0", dry_run=False)
+
+
+async def test_update_iteration_sends_back_the_current_type_of_every_iteration_in_the_save(alm, w2_router):
+    await server.update_iteration(PROJECT, "Sprint 1", parent="Release 2", dry_run=False)
+    types = {o["itemId"]: o["iterationTypeItemId"] for o in _objects(alm.saves[0])}
+    assert types == {"_I1": NO_TYPE, "_I3": NO_TYPE, "_I2": "_TYSPRINT"}  # never "<None>" over a real type
+
+
+async def test_update_iteration_refuses_when_the_type_cannot_be_read(alm, w2_router):
+    alm.rpt_status = 503
+    with pytest.raises(ToolError, match="current type"):
+        await server.update_iteration(PROJECT, "Release 2", archived=True, dry_run=True)
+    assert _writes(w2_router) == []

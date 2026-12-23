@@ -15,6 +15,7 @@ sent once (never resent) and is read back (``verified``). Permissions are the se
 """
 
 import json
+import re
 from datetime import UTC, date, datetime
 from urllib.parse import urlencode
 
@@ -245,6 +246,25 @@ async def _iteration_type(client: httpx.AsyncClient, pa_id: str, ref: str) -> st
     raise ValueError(f"Iteration type '{ref}' is not defined in the process. Defined types: {names}.")
 
 
+_RPT_FOUNDATION = "/ccm/rpt/repository/foundation"
+
+
+async def _current_type(client: httpx.AsyncClient, item_id: str) -> str:
+    """The iteration type the save must carry back. Measured: a save without ``iterationTypeItemId`` answers 500
+    (NullPointerException) and writes nothing; sending "<None>" would erase a real type. No process read returns the
+    type, the Reportable REST does. A failed read refuses: nothing is written."""
+    params = {"fields": f"foundation/iteration[itemId={item_id}]/(itemId|iterationType/itemId)"}
+    resp = await client.get(f"{settings.elm_url}{_RPT_FOUNDATION}", params=params, headers={"Accept": "application/xml"})
+    found = resp.status_code == 200 and f"<itemId>{item_id}</itemId>" in resp.text
+    if not found:
+        raise ValueError(
+            f"Could not read the current type of iteration {item_id} (HTTP {resp.status_code}): the save must send it "
+            "back or the server fails. Nothing was written."
+        )
+    m = re.search(r"<iterationType>\s*<itemId>([^<]+)</itemId>", resp.text)
+    return m.group(1).strip() if m else _NO_TYPE
+
+
 def _context_id(timeline: dict, path: tuple) -> str:
     return _CONTEXT_SEP.join((timeline["id"], *path))
 
@@ -453,9 +473,12 @@ async def update_iteration(
         "children_kept": len(it.get("iterations") or []),
     }
     props = await _pa_props(client, pa_id)  # read in the dry run too: a missing property is refused there
+    objects = _update_objects(entries, entry, changes, move_to)
+    for obj in objects:  # every iteration in the save carries its type back (read in the dry run too)
+        if "iterationTypeItemId" not in obj:
+            obj["iterationTypeItemId"] = await _current_type(client, obj["itemId"])
     if dry_run:
         return _dry(plan)
-    objects = _update_objects(entries, entry, changes, move_to)
     await _save(client, pa_id, props, objects, "update_iteration")
     _, after = await _all_iterations(client, pa_id)
     now = next((e for e in after if e["it"]["itemId"] == it["itemId"]), None)

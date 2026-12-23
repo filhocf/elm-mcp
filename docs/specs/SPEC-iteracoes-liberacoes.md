@@ -76,5 +76,10 @@ Nenhum id, nome de processo, função ou tipo de iteração de uma organização
 
 ## Pendências
 - **Acesso à project area de testes:** depois do incidente (G0 item 10), o usuário de teste não lê mais a project area. Um administrador dela precisa restaurar "Controle de acesso → membros da hierarquia da project area" e conferir o processo compartilhado e o idioma. Sem isso, a aceitação viva das tools (com o código desta SPEC) não foi feita; os passos 5–9 e 12–13 foram medidos com scripts que montam o mesmo corpo.
-- **Tipo em `update_iteration` sem `iteration_type`:** o efeito de omitir `iterationTypeItemId` não foi medido. Se o servidor zerar o tipo, a tool precisa ler o tipo de outra fonte antes de gravar.
 - **Iteração ligada à liberação** (campo "Iteração" da tela de liberação) e **mover entre linhas do tempo**: fora do escopo, sem evidência.
+
+## Aceitação viva (23/dez/2026, project area de teste)
+
+- **Tipo da iteração:** o salvar sem `iterationTypeItemId` responde `500` (`NullPointerException`) e não grava nada (a project area foi comparada antes e depois: só `accessTime` e `resultToken` mudam). Por isso `update_iteration` lê o tipo atual de cada iteração do salvar no Reportable REST (`/ccm/rpt/repository/foundation`, `iteration/iterationType/itemId`; vazio = `<None>`) e o devolve igual; leitura que falha é recusa, já no dry run.
+- **Ciclo completo pelas tools:** `create_iteration`, `update_iteration` (nome e data de fim; arquivar), `create_release` e `update_release` (nome e arquivar) responderam `verified: true`. Em cada salvar de iteração a project area só mudou o próprio `stateId` e o `stateId` da linha do tempo; nas liberações a project area não mudou. Visibilidade, processo compartilhado e idioma ficaram iguais.
+- **Arquivados ao fim:** todas as iterações e liberações de teste.
