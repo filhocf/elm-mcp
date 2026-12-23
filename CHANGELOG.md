@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+- `upload_requirement_attachment(requirement_uri, path, name=None)` attaches a local file to a DOORS Next (RM) requirement (a wrapper-resource artifact linked with an `Embedding` link), with the same safeguards as `upload_attachment` (`ELM_UPLOAD_DIR` opt-in, `ELM_MAX_UPLOAD_MB`, file opened once without following symlinks, the error names the orphan artifact). `ELM_RM_ATTACHMENT_TYPE` (optional shape URI) sets the artifact type. Hidden by `ELM_READ_ONLY`.
+- `list_requirement_attachments(requirement_uri)` lists the files attached to an RM requirement. 48 tools (26 read-only, 22 not read-only).
+
 ### Fixed
 - Skills `elm-qm` and `elm-traceability`: the `description` in the YAML frontmatter is quoted; an unquoted colon made the frontmatter invalid for strict parsers.
 

@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports
+from . import attachments, cache, hours, hours_write, oslc, profile, qm, qm_write, reports, rm_attachments
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -591,6 +591,41 @@ async def upload_attachment(id: str, path: str, name: str | None = None) -> dict
     that name. Returns {"id", "name", "uri", "size", "type", "linked": true}.
     """
     return await attachments.upload_attachment(id, path, name)
+
+
+@tool
+async def upload_requirement_attachment(requirement_uri: str, path: str, name: str | None = None) -> dict:
+    """Upload a LOCAL file and attach it to a requirement of a DOORS Next (RM) project (writes to the ALM).
+
+    The file is stored as a wrapper-resource artifact (a requirement of its own that wraps the bytes) and linked
+    to the requirement with an Embedding link. Read it back with list_requirement_attachments or get_requirement.
+
+    Args:
+        requirement_uri: OSLC URI of the requirement (from search_requirements or create_requirement)
+        path: the local file; it must be a regular file inside ELM_UPLOAD_DIR (symlinks and `..` resolved)
+        name: artifact title (default: the base name of `path`; blank counts as not given; base name only,
+            control characters removed, at most 255 bytes UTF-8)
+
+    Refused unless ELM_UPLOAD_DIR is set. The size is capped by ELM_MAX_UPLOAD_MB (default 10), checked before the
+    file is read. The artifact gets the requirement's own type, or the shape URI in ELM_RM_ATTACHMENT_TYPE when set.
+    The file is sent once; if setting the title or the link then fails, the error gives the artifact URI (left
+    without link, it is not resent). Uploading the same file again creates another artifact. Returns
+    {"id", "name", "uri", "size", "type", "linked": true}.
+    """
+    return await rm_attachments.upload_requirement_attachment(requirement_uri, path, name)
+
+
+@read_tool
+async def list_requirement_attachments(requirement_uri: str) -> list[dict]:
+    """List the files attached to a requirement of a DOORS Next (RM) project.
+
+    Reads the requirement's Embedding links and returns those whose target is a file (wrapper resource), in link
+    order, at most the first 100 links: [{"uri", "name", "identifier", "type", "download_uri"}].
+
+    Args:
+        requirement_uri: OSLC URI of the requirement
+    """
+    return await rm_attachments.list_requirement_attachments(requirement_uri)
 
 
 @tool

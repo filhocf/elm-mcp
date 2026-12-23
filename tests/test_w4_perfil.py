@@ -378,7 +378,16 @@ def test_the_package_ships_no_profile_data_and_no_installation_values():
     """Guard (green by design, must stay green): no data files and only public, neutral hosts in src/."""
     data_files = [p.name for p in SRC.rglob("*") if p.suffix in {".json", ".yaml", ".yml", ".toml"}]
     assert data_files == []
-    allowed = ("open-services.net", "purl.org", "w3.org", "jazz.net", "example.com", "example.org", "localhost")
+    allowed = (
+        "open-services.net",
+        "purl.org",
+        "w3.org",
+        "jazz.net",
+        "ibm.com",
+        "example.com",
+        "example.org",
+        "localhost",
+    )
     offenders = []
     for path in SRC.rglob("*.py"):
         for host in re.findall(r"https?://([A-Za-z0-9.-]+)", path.read_text(encoding="utf-8")):
